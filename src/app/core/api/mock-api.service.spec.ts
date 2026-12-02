@@ -91,4 +91,125 @@ describe('MockApiService', () => {
     await api.reset();
     expect((await batch('B-002')).allocatedQty).toBe(20);
   });
+
+  it('prevents over-allocating beyond remaining unfulfilled qty on PARTIALLY_FULFILLED orders (ORD-1006)', async () => {
+    // ORD-1006 / OI-8 = 50 KG P-009, 30 already fulfilled => only 20 remaining.
+    // B-023 has 38 avail, exp 2026-12-23 (eligible for 2026-12-07 delivery, CUST-006 min 5 days).
+    const tooMuch = await api.allocate(
+      cmd({ orderId: 'ORD-1006', orderItemId: 'OI-8', batchId: 'B-023', expectedBatchVersion: 1, quantity: 21, operationId: 'op-pf-over' }),
+    );
+    expect(tooMuch.ok).toBe(false);
+    if (!tooMuch.ok) expect(tooMuch.error.code).toBe('VALIDATION');
+
+    const exact = await api.allocate(
+      cmd({ orderId: 'ORD-1006', orderItemId: 'OI-8', batchId: 'B-023', expectedBatchVersion: 1, quantity: 20, operationId: 'op-pf-ok' }),
+    );
+    expect(exact.ok).toBe(true);
+  });
+
+  it('rejects new order creation when eligible inventory is insufficient or credit limit is exceeded', async () => {
+    // P-008 has B-009 expiring 2026-12-02 (ineligible for delivery 2026-12-03), total eligible < 500
+    const noStock = await api.createOrder({
+      customerId: 'CUST-003',
+      requestedDeliveryDate: '2026-12-03',
+      items: [{ productId: 'P-008', quantity: 500 }],
+      operationId: 'op-ord-nostock',
+    });
+    expect(noStock.ok).toBe(false);
+    if (!noStock.ok) expect(noStock.error.code).toBe('INSUFFICIENT_STOCK');
+
+    // CUST-001 has only 902 EGP available credit; ordering 20 KG P-001 @ 85 = 1700 EGP exceeds credit
+    const overCredit = await api.createOrder({
+      customerId: 'CUST-001',
+      requestedDeliveryDate: '2026-12-05',
+      items: [{ productId: 'P-001', quantity: 20 }],
+      operationId: 'op-ord-credit',
+    });
+    expect(overCredit.ok).toBe(false);
+    if (!overCredit.ok) expect(overCredit.error.code).toBe('CREDIT_BLOCK');
+  });
+
+  it('creates an order with resolved contract/promo pricing snapshot and allows allocation + partial fulfillment', async () => {
+    // CUST-002 (stacking allowed) + P-005 (AGR-003=37, PROMO-002=5% => 35.15)
+    const created = await api.createOrder({
+      customerId: 'CUST-002',
+      requestedDeliveryDate: '2026-12-05',
+      items: [{ productId: 'P-005', quantity: 10 }],
+      operationId: 'op-ord-ok',
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    expect(created.data.items[0].unitPriceSnapshot).toBe(35.15);
+    expect(created.data.creditReservation).toBe(351.5);
+
+    // B-007 (P-005, exp 2026-12-15, received 80, allocated 0, v1) is eligible for CUST-002
+    const alloc = await api.allocate({
+      orderId: created.data.id,
+      orderItemId: created.data.items[0].id,
+      batchId: 'B-007',
+      quantity: 10,
+      expectedBatchVersion: 1,
+      operationId: 'op-alloc-new',
+    });
+    expect(alloc.ok).toBe(true);
+
+    // Partial fulfillment of 6 L out of 10 L
+    const ful = await api.dispatchFulfillment({
+      orderId: created.data.id,
+      expectedOrderVersion: 2,
+      items: [{ orderItemId: created.data.items[0].id, quantity: 6 }],
+      operationId: 'op-ful-1',
+    });
+    expect(ful.ok).toBe(true);
+    const details = await api.getOrderById(created.data.id);
+    expect(details.ok).toBe(true);
+    if (!details.ok) return;
+    expect(details.data.order.status).toBe('PARTIALLY_FULFILLED');
+    expect(details.data.order.items[0].fulfilledQty).toBe(6);
+    // B-007 started with received 80, allocated 0; +10 allocated => 10, -6 dispatched => received 74, allocated 4
+    const b007 = await batch('B-007');
+    expect(b007.receivedQty).toBe(74);
+    expect(b007.allocatedQty).toBe(4);
+  });
+
+  it('approves a substitution request, updates line product/price snapshot, and detects stale order version', async () => {
+    // SUB-001 on ORD-1003 / OI-4 replaces P-008 (120) with P-007 (55)
+    const stale = await api.respondToSubstitution({
+      substitutionId: 'SUB-001',
+      decision: 'APPROVE',
+      expectedOrderVersion: 99,
+      operationId: 'op-sub-stale',
+    });
+    expect(stale.ok).toBe(false);
+    if (!stale.ok) expect(stale.error.code).toBe('VERSION_CONFLICT');
+
+    const approved = await api.respondToSubstitution({
+      substitutionId: 'SUB-001',
+      decision: 'APPROVE',
+      expectedOrderVersion: 1,
+      operationId: 'op-sub-ok',
+    });
+    expect(approved.ok).toBe(true);
+    const details = await api.getOrderById('ORD-1003');
+    expect(details.ok).toBe(true);
+    if (!details.ok) return;
+    const line = details.data.order.items.find((i) => i.id === 'OI-4')!;
+    expect(line.productId).toBe('P-007');
+    expect(line.substitutedFromProductId).toBe('P-008');
+    expect(line.unitPriceSnapshot).toBe(55);
+  });
+
+  it('quarantining a batch blocks subsequent allocations with BATCH_INELIGIBLE', async () => {
+    const upd = await api.updateBatchStatus({
+      batchId: 'B-002',
+      status: 'QUARANTINE',
+      expectedBatchVersion: 2,
+      operationId: 'op-quar-1',
+    });
+    expect(upd.ok).toBe(true);
+
+    const alloc = await api.allocate(cmd({ expectedBatchVersion: 3, operationId: 'op-quar-alloc' }));
+    expect(alloc.ok).toBe(false);
+    if (!alloc.ok) expect(alloc.error.code).toBe('BATCH_INELIGIBLE');
+  });
 });
