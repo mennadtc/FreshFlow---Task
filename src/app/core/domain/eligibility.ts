@@ -66,7 +66,7 @@ export function evaluateBatch(
   };
 }
 
-/** FEFO: first-expiry-first-out. Only eligible batches, earliest expiry first. */
+/** FEFO: first-expiry-first-out, breaking same-expiry ties by earliest receivedDate, then batch ID. */
 export function rankEligibleBatches(
   batches: InventoryBatch[],
   customer: Pick<Customer, 'minimumRemainingShelfLifeDays'>,
@@ -74,5 +74,10 @@ export function rankEligibleBatches(
 ): InventoryBatch[] {
   return batches
     .filter((b) => evaluateBatch(b, customer, ctx).eligible)
-    .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate) || a.id.localeCompare(b.id));
+    .sort(
+      (a, b) =>
+        a.expiryDate.localeCompare(b.expiryDate) ||
+        a.receivedDate.localeCompare(b.receivedDate) ||
+        a.id.localeCompare(b.id),
+    );
 }
