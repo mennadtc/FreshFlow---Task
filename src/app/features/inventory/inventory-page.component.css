@@ -1,0 +1,49 @@
+.inv-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.inv-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.kpi-card {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kpi-card strong {
+  font-size: 18px;
+}
+
+.kpi-card-warn {
+  background: var(--warning-soft);
+  border-color: #fde68a;
+}
+
+.filter-bar {
+  padding: 12px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.filter-bar .input {
+  min-width: 220px;
+  flex: 1;
+}
+
+.table-card {
+  overflow-x: auto;
+}
+
+.match-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}

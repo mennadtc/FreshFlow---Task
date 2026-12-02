@@ -1,0 +1,149 @@
+<div class="inv-page">
+  <section class="inv-kpis">
+    <div class="card kpi-card">
+      <span class="muted">Total Active Batches</span>
+      <strong>{{ store.batches().length }}</strong>
+    </div>
+    <div class="card kpi-card">
+      <span class="muted">Total Available Units</span>
+      <strong>{{ totalAvailableUnits() | number: '1.0-0' }}</strong>
+    </div>
+    <div class="card kpi-card kpi-card-warn">
+      <span class="muted">Near-Expiry Batches (&le;4d w/ stock)</span>
+      <strong>{{ store.atRiskBatches().length }} ({{ store.atRiskValue() | number: '1.0-0' }} EGP)</strong>
+    </div>
+    <div class="card kpi-card">
+      <span class="muted">Hold / Quarantine Batches</span>
+      <strong>{{ quarantinedCount() }}</strong>
+    </div>
+  </section>
+
+  <section class="card filter-bar">
+    <input
+      type="search"
+      class="input"
+      placeholder="Search batch ID or product…"
+      [ngModel]="search()"
+      (ngModelChange)="search.set($event)"
+    />
+
+    <select class="select" [ngModel]="warehouseFilter()" (ngModelChange)="warehouseFilter.set($event)">
+      <option value="ALL">All Warehouses</option>
+      @for (wh of store.catalog()?.warehouses ?? []; track wh.id) {
+        <option [value]="wh.id">{{ wh.name }} ({{ wh.id }})</option>
+      }
+    </select>
+
+    <select class="select" [ngModel]="urgencyFilter()" (ngModelChange)="urgencyFilter.set($event)">
+      <option value="ALL">All Expiry Urgencies</option>
+      <option value="EXPIRED">EXPIRED (&lt;0d)</option>
+      <option value="CRITICAL">CRITICAL (0-2d)</option>
+      <option value="URGENT">URGENT (3-4d)</option>
+      <option value="WARNING">WARNING (5-7d)</option>
+      <option value="HEALTHY">HEALTHY (&gt;7d)</option>
+    </select>
+
+    <select class="select" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event)">
+      <option value="ALL">All Statuses</option>
+      <option value="AVAILABLE">AVAILABLE</option>
+      <option value="HOLD">HOLD</option>
+      <option value="QUARANTINE">QUARANTINE</option>
+    </select>
+  </section>
+
+  <section class="card table-card">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Batch</th>
+          <th>Product</th>
+          <th>Warehouse / Supplier</th>
+          <th>Expiry Date</th>
+          <th>Urgency</th>
+          <th>Stock (Avail / Recv)</th>
+          <th>Value at Risk</th>
+          <th>Eligible Open Orders</th>
+          <th>Status</th>
+          <th>Concurrency Demo</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of filteredBatches(); track row.batch.id) {
+          <tr>
+            <td>
+              <span class="mono"><strong>{{ row.batch.id }}</strong></span>
+              <span class="badge badge-neutral mono">v{{ row.batch.version }}</span>
+            </td>
+            <td>
+              <strong>{{ row.productName }}</strong>
+              <div class="mono muted">{{ row.productSku }}</div>
+            </td>
+            <td>
+              <div>{{ store.warehouseMap().get(row.batch.warehouseId)?.name ?? row.batch.warehouseId }}</div>
+              <div class="muted" style="font-size: 12px">
+                {{ store.supplierMap().get(row.batch.supplierId)?.name ?? row.batch.supplierId }}
+              </div>
+            </td>
+            <td class="mono">{{ row.batch.expiryDate }}</td>
+            <td>
+              <span [class]="urgencyBadgeClass(row.expiry.urgency)">
+                {{ row.expiry.urgency }} ({{ row.expiry.daysToExpiry }}d)
+              </span>
+            </td>
+            <td>
+              <strong>{{ row.available }} {{ row.unit }}</strong>
+              <span class="muted">/ {{ row.batch.receivedQty }}</span>
+            </td>
+            <td class="mono">
+              @if (row.expiry.urgency === 'CRITICAL' || row.expiry.urgency === 'URGENT' || row.expiry.urgency === 'EXPIRED') {
+                {{ row.expiry.atRiskValue | number: '1.0-0' }} EGP
+              } @else {
+                <span class="muted">—</span>
+              }
+            </td>
+            <td>
+              @if (row.matchingOrders.length > 0) {
+                <div class="match-pills">
+                  @for (oid of row.matchingOrders; track oid) {
+                    <span class="badge badge-info mono">{{ oid }}</span>
+                  }
+                </div>
+              } @else {
+                <span class="muted">None</span>
+              }
+            </td>
+            <td>
+              <select
+                class="select"
+                [value]="row.batch.status"
+                (change)="onStatusChange(row.batch, $event)"
+                [disabled]="store.mutating()"
+              >
+                <option value="AVAILABLE">AVAILABLE</option>
+                <option value="HOLD">HOLD</option>
+                <option value="QUARANTINE">QUARANTINE</option>
+              </select>
+            </td>
+            <td>
+              <button
+                type="button"
+                class="btn btn-sm"
+                (click)="store.simulateExternalBatchAllocation(row.batch.id, 10)"
+                [disabled]="row.available === 0"
+                title="Simulate another operator taking 10 units on the server without refreshing this UI"
+              >
+                Sim -10
+              </button>
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="10" class="muted" style="text-align: center; padding: 20px">
+              No batches match the selected filters.
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </section>
+</div>
