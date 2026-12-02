@@ -1,8 +1,15 @@
 // Typed shapes of seed-data.json. IDs are stable references (never rename them).
 
 export type CustomerStatus = 'ACTIVE' | 'ON_HOLD';
-export type OrderStatus = 'PENDING_REVIEW' | 'ALLOCATED' | 'ON_HOLD' | 'PARTIALLY_FULFILLED';
-export type BatchStatus = 'AVAILABLE'; // seed only has AVAILABLE; extend when you add HOLD / QUARANTINE etc.
+export type OrderStatus =
+  | 'PENDING_REVIEW'
+  | 'ALLOCATED'
+  | 'ON_HOLD'
+  | 'PARTIALLY_FULFILLED'
+  | 'FULFILLED'
+  | 'CANCELLED';
+export type BatchStatus = 'AVAILABLE' | 'HOLD' | 'QUARANTINE';
+export type SubstitutionStatus = 'PENDING_CUSTOMER_APPROVAL' | 'APPROVED' | 'REJECTED';
 
 export interface Customer {
   id: string;
@@ -64,7 +71,9 @@ export interface OrderItem {
   id: string;
   productId: string;
   requestedQty: number;
+  fulfilledQty?: number;
   unitPriceSnapshot: number; // price at order creation; never recompute from the catalog
+  substitutedFromProductId?: string;
 }
 
 export interface Order {
@@ -101,8 +110,10 @@ export interface SubstitutionRequest {
   proposedProductId: string;
   requestedQty: number;
   proposedQty: number;
-  status: string; // e.g. PENDING_CUSTOMER_APPROVAL
+  status: SubstitutionStatus;
   proposedUnitPrice: number;
+  reason?: string;
+  respondedAt?: string;
 }
 
 export interface Warehouse {
