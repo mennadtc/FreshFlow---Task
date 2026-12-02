@@ -1,0 +1,73 @@
+import { TestBed } from '@angular/core/testing';
+import { FreshFlowApi } from '../api/fresh-flow-api';
+import { MockApiService } from '../api/mock-api.service';
+import { FreshFlowStore } from './fresh-flow.store';
+
+describe('FreshFlowStore', () => {
+  let store: FreshFlowStore;
+  let api: MockApiService;
+
+  beforeEach(async () => {
+    TestBed.configureTestingModule({
+      providers: [FreshFlowStore, { provide: FreshFlowApi, useExisting: MockApiService }],
+    });
+    api = TestBed.inject(MockApiService);
+    api.configure({ readMs: 0, writeMs: 0 });
+    await api.reset();
+    store = TestBed.inject(FreshFlowStore);
+    await store.loadAll();
+  });
+
+  it('loads seed catalog, orders, customers, batches, and computes KPIs', () => {
+    expect(store.orders().length).toBe(20);
+    expect(store.customers().length).toBe(8);
+    expect(store.batches().length).toBe(60);
+    expect(store.pendingSubstitutionsCount()).toBe(1);
+    expect(store.atRiskBatches().length).toBeGreaterThan(0);
+  });
+
+  it('surfaces VERSION_CONFLICT modal on B-001 (EVT-001) and recovers cleanly when retried', async () => {
+    const ord1001 = store.orders().find((o) => o.id === 'ORD-1001')!;
+    const item = ord1001.items[0]; // P-001
+
+    const res = await store.allocateBatch({
+      orderId: ord1001.id,
+      orderItemId: item.id,
+      batchId: 'B-001',
+      quantity: 25,
+      expectedBatchVersion: 3,
+    });
+
+    expect(res.ok).toBe(false);
+    expect(store.conflict()).not.toBeNull();
+    expect(store.conflict()!.currentBatch?.version).toBe(4);
+
+    // Retry via conflict prompt clamps 25 -> 20 available and succeeds at v4 -> v5
+    await store.conflict()!.retryAction();
+    expect(store.conflict()).toBeNull();
+    const b001 = store.batches().find((b) => b.id === 'B-001')!;
+    expect(b001.version).toBe(5);
+    expect(b001.receivedQty - b001.allocatedQty).toBe(0);
+  });
+
+  it('supports idempotent retry on NETWORK failure without double-allocating', async () => {
+    await store.armNextWriteFailure();
+    const ord1001 = store.orders().find((o) => o.id === 'ORD-1001')!;
+    const item = ord1001.items[0];
+
+    const failed = await store.allocateBatch({
+      orderId: ord1001.id,
+      orderItemId: item.id,
+      batchId: 'B-002',
+      quantity: 10,
+      expectedBatchVersion: 2,
+    });
+    expect(failed.ok).toBe(false);
+    expect(store.banner()?.code).toBe('NETWORK');
+    expect(store.banner()?.retryAction).toBeDefined();
+
+    await store.banner()!.retryAction!();
+    const b002 = store.batches().find((b) => b.id === 'B-002')!;
+    expect(b002.allocatedQty).toBe(30); // 20 + 10 once
+  });
+});
