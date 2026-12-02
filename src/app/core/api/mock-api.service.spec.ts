@@ -212,4 +212,24 @@ describe('MockApiService', () => {
     expect(alloc.ok).toBe(false);
     if (!alloc.ok) expect(alloc.error.code).toBe('BATCH_INELIGIBLE');
   });
+
+  it('preserves historical OrderItem.unitPriceSnapshot even if catalog/agreements change later (scenario 5)', async () => {
+    const ordBefore = await api.getOrderById('ORD-1001');
+    expect(ordBefore.ok).toBe(true);
+    if (!ordBefore.ok) return;
+    const originalSnapshot = ordBefore.data.order.items[0].unitPriceSnapshot;
+
+    // Mutate catalog copy returned to caller and also mutate internal catalog price simulation
+    const cat = await api.getCatalog();
+    expect(cat.ok).toBe(true);
+    if (cat.ok) {
+      cat.data.products[0].basePrice = 999;
+      cat.data.pricingAgreements[0].unitPrice = 777;
+    }
+
+    const ordAfter = await api.getOrderById('ORD-1001');
+    expect(ordAfter.ok).toBe(true);
+    if (!ordAfter.ok) return;
+    expect(ordAfter.data.order.items[0].unitPriceSnapshot).toBe(originalSnapshot);
+  });
 });

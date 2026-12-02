@@ -1,18 +1,19 @@
-import { DatePipe, DecimalPipe } from '@angular/common';
+import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { Component, DestroyRef, OnInit, PLATFORM_ID, inject, signal } from '@angular/core';
-import { isPlatformBrowser } from '@angular/common';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ShelfLifeBasis } from './core/domain/eligibility';
+import { I18nService } from './core/i18n/i18n.service';
 import { FreshFlowStore } from './core/state/fresh-flow.store';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, DatePipe, DecimalPipe],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, DatePipe],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
 export class App implements OnInit {
   readonly store = inject(FreshFlowStore);
+  readonly i18n = inject(I18nService);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly destroyRef = inject(DestroyRef);
 

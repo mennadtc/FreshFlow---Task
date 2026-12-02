@@ -1,0 +1,165 @@
+<div class="ov-page">
+  <div class="ov-header">
+    <div>
+      <h2>{{ i18n.t('ov.title') }}</h2>
+      <p class="muted">{{ i18n.t('ov.subtitle') }}</p>
+    </div>
+  </div>
+
+  <section class="ov-kpis">
+    <a routerLink="/orders" [queryParams]="{ status: 'PENDING_REVIEW' }" class="card kpi-tile">
+      <span class="muted">{{ i18n.t('kpi.pendingReview') }}</span>
+      <strong>{{ store.pendingReviewCount() }} {{ i18n.t('kpi.ordersUnit') }}</strong>
+    </a>
+
+    <a routerLink="/inventory" [queryParams]="{ urgency: 'CRITICAL' }" class="card kpi-tile kpi-tile-warn">
+      <span class="muted">{{ i18n.t('kpi.atRisk') }}</span>
+      <strong>
+        {{ store.atRiskBatches().length }} {{ i18n.t('kpi.batchesUnit') }}
+        ({{ store.atRiskValue() | number: '1.0-0' }} EGP)
+      </strong>
+    </a>
+
+    <a routerLink="/fulfillment" [queryParams]="{ tab: 'subs' }" class="card kpi-tile">
+      <span class="muted">{{ i18n.t('kpi.pendingSubs') }}</span>
+      <strong>{{ store.pendingSubstitutionsCount() }}</strong>
+    </a>
+
+    <a routerLink="/fulfillment" [queryParams]="{ tab: 'ready' }" class="card kpi-tile">
+      <span class="muted">{{ i18n.t('ful.tabReady') }}</span>
+      <strong>{{ readyDispatchCount() }} {{ i18n.t('kpi.ordersUnit') }}</strong>
+    </a>
+
+    <a routerLink="/customers" [queryParams]="{ filter: 'RISK' }" class="card kpi-tile kpi-tile-danger">
+      <span class="muted">{{ i18n.t('kpi.creditAlerts') }}</span>
+      <strong>{{ store.creditRiskCount() }} {{ i18n.t('kpi.accountsUnit') }}</strong>
+    </a>
+  </section>
+
+  <section class="ov-grid">
+    <!-- Orders Needing Attention -->
+    <div class="card ov-panel">
+      <div class="panel-head">
+        <h3>{{ i18n.t('ov.ordersAttention') }}</h3>
+        <a routerLink="/orders" [queryParams]="{ status: 'PENDING_REVIEW' }" class="btn btn-sm">
+          {{ i18n.t('ov.viewAll') }}
+        </a>
+      </div>
+      @if (attentionOrders().length === 0) {
+        <p class="muted">{{ i18n.t('ov.none') }}</p>
+      } @else {
+        <div class="panel-list">
+          @for (row of attentionOrders(); track row.order.id) {
+            <a [routerLink]="['/orders', row.order.id]" class="list-row">
+              <div>
+                <span class="mono"><strong>{{ row.order.id }}</strong></span>
+                <span style="margin-inline-start: 8px">{{ row.customerName }}</span>
+                <div class="muted" style="font-size: 12px">
+                  {{ i18n.t('orders.deliv') }} <span class="mono">{{ row.order.requestedDeliveryDate }}</span>
+                  · {{ row.total | number: '1.0-0' }} EGP
+                </div>
+              </div>
+              <span [class]="row.order.status === 'ON_HOLD' ? 'badge badge-danger' : 'badge badge-warning'">
+                {{ i18n.codeLabel(row.order.status) }}
+              </span>
+            </a>
+          }
+        </div>
+      }
+    </div>
+
+    <!-- Expiring Batches -->
+    <div class="card ov-panel">
+      <div class="panel-head">
+        <h3>{{ i18n.t('ov.expiringBatches') }}</h3>
+        <a routerLink="/inventory" [queryParams]="{ urgency: 'CRITICAL' }" class="btn btn-sm">
+          {{ i18n.t('ov.viewAll') }}
+        </a>
+      </div>
+      @if (expiringPreview().length === 0) {
+        <p class="muted">{{ i18n.t('ov.none') }}</p>
+      } @else {
+        <div class="panel-list">
+          @for (b of expiringPreview(); track b.batchId) {
+            <a routerLink="/inventory" [queryParams]="{ urgency: b.urgency }" class="list-row">
+              <div>
+                <span class="mono"><strong>{{ b.batchId }}</strong></span>
+                <span style="margin-inline-start: 8px">
+                  {{ store.productMap().get(b.productId)?.name ?? b.productId }}
+                </span>
+                <div class="muted" style="font-size: 12px">
+                  {{ b.availableQty }} avail · {{ b.atRiskValue | number: '1.0-0' }} EGP ·
+                  <span class="mono">{{ b.expiryDate }}</span>
+                </div>
+              </div>
+              <span [class]="b.urgency === 'CRITICAL' || b.urgency === 'EXPIRED' ? 'badge badge-danger' : 'badge badge-warning'">
+                {{ i18n.codeLabel(b.urgency) }} ({{ b.daysToExpiry }}d)
+              </span>
+            </a>
+          }
+        </div>
+      }
+    </div>
+
+    <!-- Pending Substitutions -->
+    <div class="card ov-panel">
+      <div class="panel-head">
+        <h3>{{ i18n.t('ov.pendingSubs') }}</h3>
+        <a routerLink="/fulfillment" [queryParams]="{ tab: 'subs' }" class="btn btn-sm">
+          {{ i18n.t('ov.viewAll') }}
+        </a>
+      </div>
+      @if (pendingSubs().length === 0) {
+        <p class="muted">{{ i18n.t('ov.none') }}</p>
+      } @else {
+        <div class="panel-list">
+          @for (sub of pendingSubs(); track sub.id) {
+            <a [routerLink]="['/orders', sub.orderId]" [queryParams]="{ tab: 'substitutions' }" class="list-row">
+              <div>
+                <span class="mono"><strong>{{ sub.id }}</strong></span>
+                <span class="mono muted" style="margin-inline-start: 6px">({{ sub.orderId }})</span>
+                <div class="muted" style="font-size: 12px">
+                  {{ store.productMap().get(sub.requestedProductId)?.name }}
+                  &rarr;
+                  {{ store.productMap().get(sub.proposedProductId)?.name }}
+                  ({{ sub.proposedQty }} @ {{ sub.proposedUnitPrice }} EGP)
+                </div>
+              </div>
+              <span class="badge badge-info">{{ i18n.codeLabel(sub.status) }}</span>
+            </a>
+          }
+        </div>
+      }
+    </div>
+
+    <!-- Credit & Hold Alerts -->
+    <div class="card ov-panel">
+      <div class="panel-head">
+        <h3>{{ i18n.t('ov.creditRisk') }}</h3>
+        <a routerLink="/customers" [queryParams]="{ filter: 'RISK' }" class="btn btn-sm">
+          {{ i18n.t('ov.viewAll') }}
+        </a>
+      </div>
+      @if (riskCustomers().length === 0) {
+        <p class="muted">{{ i18n.t('ov.none') }}</p>
+      } @else {
+        <div class="panel-list">
+          @for (row of riskCustomers(); track row.customer.id) {
+            <a routerLink="/customers" [queryParams]="{ filter: 'RISK' }" class="list-row">
+              <div>
+                <strong>{{ row.customer.name }}</strong>
+                <div class="muted" style="font-size: 12px">
+                  {{ row.exposure.totalExposure | number: '1.0-0' }} /
+                  {{ row.exposure.creditLimit | number: '1.0-0' }} EGP ({{ row.exposure.utilizationPercent }}%)
+                </div>
+              </div>
+              <span [class]="row.exposure.onHold || row.exposure.overLimit ? 'badge badge-danger' : 'badge badge-warning'">
+                {{ row.exposure.onHold ? i18n.codeLabel('ON_HOLD') : row.exposure.utilizationPercent + '%' }}
+              </span>
+            </a>
+          }
+        </div>
+      }
+    </div>
+  </section>
+</div>

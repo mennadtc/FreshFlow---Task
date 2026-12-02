@@ -70,4 +70,34 @@ describe('FreshFlowStore', () => {
     const b002 = store.batches().find((b) => b.id === 'B-002')!;
     expect(b002.allocatedQty).toBe(30); // 20 + 10 once
   });
+
+  it('discards slower stale filter responses so older searches never overwrite newer results (scenario 9)', async () => {
+    // Slow first request (120ms) vs fast second request (10ms)
+    const origGetOrders = api.getOrders.bind(api);
+    let call = 0;
+    api.getOrders = async (filter) => {
+      call++;
+      const delay = call === 1 ? 120 : 5;
+      await new Promise((r) => setTimeout(r, delay));
+      return origGetOrders(filter);
+    };
+
+    const olderSlow = store.fetchFilteredOrders({ status: 'ON_HOLD' });
+    const newerFast = store.fetchFilteredOrders({ search: 'ORD-1001' });
+
+    await Promise.all([olderSlow, newerFast]);
+    const list = store.filteredOrders()!;
+    expect(list.length).toBe(1);
+    expect(list[0].id).toBe('ORD-1001');
+  });
+
+  it('reloads authoritative state on re-entry rather than keeping stale client data (scenario 12)', async () => {
+    // Simulate another operator mutating B-002 on server behind the store's back
+    api.simulateConcurrentAllocation('B-002', 15);
+    expect(store.batches().find((b) => b.id === 'B-002')!.allocatedQty).toBe(20);
+
+    await store.loadAll(true);
+    expect(store.batches().find((b) => b.id === 'B-002')!.allocatedQty).toBe(35);
+    expect(store.batches().find((b) => b.id === 'B-002')!.version).toBe(3);
+  });
 });

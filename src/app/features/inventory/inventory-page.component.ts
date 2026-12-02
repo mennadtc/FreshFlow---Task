@@ -1,24 +1,44 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ExpiryUrgency, classifyBatchExpiry } from '../../core/domain/allocation';
 import { availableQty, evaluateBatch } from '../../core/domain/eligibility';
 import { BatchStatus, InventoryBatch } from '../../core/models/models';
+import { I18nService } from '../../core/i18n/i18n.service';
 import { FreshFlowStore } from '../../core/state/fresh-flow.store';
 
 @Component({
   selector: 'app-inventory-page',
-  imports: [FormsModule, DecimalPipe],
+  imports: [FormsModule, DecimalPipe, RouterLink],
   templateUrl: './inventory-page.component.html',
   styleUrl: './inventory-page.component.css',
 })
-export class InventoryPageComponent {
+export class InventoryPageComponent implements OnInit {
   readonly store = inject(FreshFlowStore);
+  readonly i18n = inject(I18nService);
+  private readonly route = inject(ActivatedRoute);
 
   readonly search = signal('');
   readonly warehouseFilter = signal('ALL');
   readonly urgencyFilter = signal<ExpiryUrgency | 'ALL'>('ALL');
   readonly statusFilter = signal<BatchStatus | 'ALL'>('ALL');
+
+  constructor() {
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      const urg = params.get('urgency');
+      if (urg === 'EXPIRED' || urg === 'CRITICAL' || urg === 'URGENT' || urg === 'WARNING' || urg === 'HEALTHY') {
+        this.urgencyFilter.set(urg);
+      } else if (urg === 'ALL') {
+        this.urgencyFilter.set('ALL');
+      }
+    });
+  }
+
+  ngOnInit(): void {
+    if (this.store.catalog()) void this.store.loadAll(true);
+  }
 
   readonly enrichedBatches = computed(() => {
     const ref = this.store.referenceDate();

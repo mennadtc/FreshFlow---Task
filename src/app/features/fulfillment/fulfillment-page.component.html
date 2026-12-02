@@ -1,0 +1,186 @@
+<div class="ful-page">
+  <div class="card header-card">
+    <h2>{{ i18n.t('ful.pageTitle') }}</h2>
+    <p class="muted">{{ i18n.t('ful.pageDesc') }}</p>
+  </div>
+
+  <div class="subtabs" role="tablist">
+    <button
+      type="button"
+      class="subtab"
+      [class.active]="activeTab() === 'ready'"
+      (click)="activeTab.set('ready')"
+    >
+      {{ i18n.t('ful.tabReady') }} ({{ readyOrders().length }})
+    </button>
+    <button
+      type="button"
+      class="subtab"
+      [class.active]="activeTab() === 'history'"
+      (click)="activeTab.set('history')"
+    >
+      {{ i18n.t('ful.tabHistory') }} ({{ allFulfillments().length }})
+    </button>
+    <button
+      type="button"
+      class="subtab"
+      [class.active]="activeTab() === 'subs'"
+      (click)="activeTab.set('subs')"
+    >
+      {{ i18n.t('ful.tabSubs') }} ({{ allSubstitutions().length }})
+    </button>
+  </div>
+
+  @if (activeTab() === 'ready') {
+    <div class="card table-card">
+      @if (readyOrders().length === 0) {
+        <p class="muted empty-pad">{{ i18n.t('ful.noReady') }}</p>
+      } @else {
+        <table class="table">
+          <thead>
+            <tr>
+              <th>{{ i18n.t('orders.thOrderId') }}</th>
+              <th>{{ i18n.t('orders.thCustomer') }}</th>
+              <th>{{ i18n.t('orders.thDelivery') }}</th>
+              <th>{{ i18n.t('orders.requested') }}</th>
+              <th>{{ i18n.t('orders.fulfilled') }}</th>
+              <th>{{ i18n.t('orders.sessionAllocated') }}</th>
+              <th>{{ i18n.t('cust.thStatus') }}</th>
+              <th>{{ i18n.t('orders.thActions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of readyOrders(); track row.order.id) {
+              <tr>
+                <td class="mono"><strong>{{ row.order.id }}</strong></td>
+                <td>{{ row.customerName }}</td>
+                <td class="mono">{{ row.order.requestedDeliveryDate }}</td>
+                <td>{{ row.requested }}</td>
+                <td>{{ row.fulfilled }}</td>
+                <td>{{ row.sessionAlloc }}</td>
+                <td><span [class]="statusBadgeClass(row.order.status)">{{ i18n.codeLabel(row.order.status) }}</span></td>
+                <td>
+                  <a
+                    [routerLink]="['/orders', row.order.id]"
+                    [queryParams]="{ tab: 'fulfillment' }"
+                    class="btn btn-sm btn-primary"
+                    style="text-decoration: none"
+                  >
+                    {{ i18n.t('ful.openToDispatch') }}
+                  </a>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    </div>
+  }
+
+  @if (activeTab() === 'history') {
+    <div class="card table-card">
+      @if (allFulfillments().length === 0) {
+        <p class="muted empty-pad">{{ i18n.t('ful.noHistory') }}</p>
+      } @else {
+        <table class="table">
+          <thead>
+            <tr>
+              <th>{{ i18n.t('orders.fulThId') }}</th>
+              <th>{{ i18n.t('orders.thOrderId') }}</th>
+              <th>{{ i18n.t('orders.fulThShipNo') }}</th>
+              <th>{{ i18n.t('orders.fulThStatus') }}</th>
+              <th>{{ i18n.t('orders.fulThAt') }}</th>
+              <th>{{ i18n.t('orders.fulThItems') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (ful of allFulfillments(); track ful.id) {
+              <tr>
+                <td class="mono"><strong>{{ ful.id }}</strong></td>
+                <td>
+                  <a [routerLink]="['/orders', ful.orderId]" [queryParams]="{ tab: 'fulfillment' }" class="badge badge-info mono" style="text-decoration: none">
+                    {{ ful.orderId }}
+                  </a>
+                </td>
+                <td>#{{ ful.shipmentNo }}</td>
+                <td><span [class]="statusBadgeClass(ful.status)">{{ i18n.codeLabel(ful.status) }}</span></td>
+                <td class="mono">{{ ful.dispatchedAt }}</td>
+                <td>
+                  @for (fi of ful.items; track fi.orderItemId; let last = $last) {
+                    <span>{{ store.productMap().get(fi.productId)?.name ?? fi.productId }}: <strong>{{ fi.qty }}</strong></span>{{ last ? '' : ', ' }}
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    </div>
+  }
+
+  @if (activeTab() === 'subs') {
+    <div class="card table-card">
+      @if (allSubstitutions().length === 0) {
+        <p class="muted empty-pad">{{ i18n.t('orders.subEmpty') }}</p>
+      } @else {
+        <table class="table">
+          <thead>
+            <tr>
+              <th>{{ i18n.t('orders.subThId') }}</th>
+              <th>{{ i18n.t('orders.thOrderId') }}</th>
+              <th>{{ i18n.t('orders.subThSwap') }}</th>
+              <th>{{ i18n.t('orders.subThQty') }}</th>
+              <th>{{ i18n.t('orders.subThPrice') }}</th>
+              <th>{{ i18n.t('orders.subThStatus') }}</th>
+              <th>{{ i18n.t('orders.subThAction') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (sub of allSubstitutions(); track sub.id) {
+              <tr>
+                <td class="mono"><strong>{{ sub.id }}</strong></td>
+                <td>
+                  <a [routerLink]="['/orders', sub.orderId]" [queryParams]="{ tab: 'substitutions' }" class="badge badge-info mono" style="text-decoration: none">
+                    {{ sub.orderId }}
+                  </a>
+                </td>
+                <td>
+                  {{ store.productMap().get(sub.requestedProductId)?.name ?? sub.requestedProductId }}
+                  &rarr;
+                  <strong>{{ store.productMap().get(sub.proposedProductId)?.name ?? sub.proposedProductId }}</strong>
+                </td>
+                <td>{{ sub.requestedQty }} &rarr; {{ sub.proposedQty }}</td>
+                <td class="mono">{{ sub.proposedUnitPrice | number: '1.0-2' }} EGP</td>
+                <td><span [class]="statusBadgeClass(sub.status)">{{ i18n.codeLabel(sub.status) }}</span></td>
+                <td>
+                  @if (sub.status === 'PENDING_CUSTOMER_APPROVAL') {
+                    <div class="inline-actions">
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-primary"
+                        (click)="store.respondToSubstitution(sub, 'APPROVE', orderVersion(sub.orderId))"
+                        [disabled]="store.mutating()"
+                      >
+                        {{ i18n.t('orders.approve') }}
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-danger"
+                        (click)="store.respondToSubstitution(sub, 'REJECT', orderVersion(sub.orderId))"
+                        [disabled]="store.mutating()"
+                      >
+                        {{ i18n.t('orders.reject') }}
+                      </button>
+                    </div>
+                  } @else {
+                    <span class="muted">{{ sub.respondedAt ?? i18n.t('orders.resolved') }}</span>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    </div>
+  }
+</div>

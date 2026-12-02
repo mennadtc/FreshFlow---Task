@@ -69,7 +69,9 @@ textarea {
 }
 
 .btn:hover:not(:disabled) {
-  background: var(--surface-subtle);
+  background: #e7eeea;
+  border-color: #9cb0a4;
+  color: var(--text);
 }
 
 .btn:disabled {
@@ -85,6 +87,8 @@ textarea {
 
 .btn-primary:hover:not(:disabled) {
   background: var(--primary-hover);
+  border-color: var(--primary-hover);
+  color: #ffffff;
 }
 
 .btn-danger {
@@ -93,9 +97,21 @@ textarea {
   color: #ffffff;
 }
 
+.btn-danger:hover:not(:disabled) {
+  background: #991b1b;
+  border-color: #991b1b;
+  color: #ffffff;
+}
+
 .btn-warning {
-  background: #d97706;
-  border-color: #d97706;
+  background: #b45309;
+  border-color: #b45309;
+  color: #ffffff;
+}
+
+.btn-warning:hover:not(:disabled) {
+  background: #92400e;
+  border-color: #92400e;
   color: #ffffff;
 }
 
@@ -145,6 +161,12 @@ textarea {
   border: 1px solid #bfdbfe;
 }
 
+a.badge-info:hover {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1e40af;
+}
+
 .input,
 .select {
   padding: 6px 10px;
@@ -168,7 +190,7 @@ textarea {
 }
 
 .table th {
-  text-align: left;
+  text-align: start;
   padding: 9px 10px;
   font-size: 11px;
   font-weight: 600;

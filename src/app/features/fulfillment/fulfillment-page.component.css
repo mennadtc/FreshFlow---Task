@@ -1,0 +1,11 @@
+.ful-page { display: flex; flex-direction: column; gap: 14px; }
+.header-card { padding: 16px; }
+.header-card h2 { margin: 0 0 4px; font-size: 18px; }
+.header-card p { margin: 0; }
+.subtabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.subtab { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font-weight: 500; font-size: 13px; cursor: pointer; }
+.subtab:hover { background: #e7eeea; }
+.subtab.active { background: var(--primary); border-color: var(--primary); color: #ffffff; }
+.table-card { overflow-x: auto; }
+.empty-pad { padding: 20px; margin: 0; }
+.inline-actions { display: flex; gap: 6px; align-items: center; }

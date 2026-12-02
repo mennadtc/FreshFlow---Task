@@ -1,9 +1,12 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { evaluateCreditExposure } from '../../core/domain/credit';
 import { resolveUnitPrice } from '../../core/domain/pricing';
 import { Customer } from '../../core/models/models';
+import { I18nService } from '../../core/i18n/i18n.service';
 import { FreshFlowStore } from '../../core/state/fresh-flow.store';
 
 @Component({
@@ -12,9 +15,13 @@ import { FreshFlowStore } from '../../core/state/fresh-flow.store';
   templateUrl: './customers-page.component.html',
   styleUrl: './customers-page.component.css',
 })
-export class CustomersPageComponent {
+export class CustomersPageComponent implements OnInit {
   readonly store = inject(FreshFlowStore);
+  readonly i18n = inject(I18nService);
+  private readonly route = inject(ActivatedRoute);
 
+  readonly activeTab = signal<'credit' | 'pricing'>('credit');
+  readonly onlyRisk = signal(false);
   readonly paymentAmounts = signal<Record<string, number>>({});
 
   // Interactive Pricing Simulator
@@ -22,12 +29,28 @@ export class CustomersPageComponent {
   readonly simProductId = signal('P-005');
   readonly simDate = signal('2026-12-01');
 
+  constructor() {
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      this.onlyRisk.set(params.get('filter') === 'RISK');
+      const tab = params.get('tab');
+      if (tab === 'credit' || tab === 'pricing') this.activeTab.set(tab);
+    });
+  }
+
+  ngOnInit(): void {
+    if (this.store.catalog()) void this.store.loadAll(true);
+  }
+
   readonly customerRows = computed(() => {
     const orders = this.store.orders();
-    return this.store.customers().map((customer) => ({
-      customer,
-      exposure: evaluateCreditExposure(customer, orders),
-    }));
+    const riskOnly = this.onlyRisk();
+    return this.store
+      .customers()
+      .map((customer) => ({
+        customer,
+        exposure: evaluateCreditExposure(customer, orders),
+      }))
+      .filter((r) => !riskOnly || r.exposure.onHold || r.exposure.overLimit || r.exposure.utilizationPercent >= 85);
   });
 
   readonly simulatedPrice = computed(() => {

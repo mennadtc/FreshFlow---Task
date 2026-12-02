@@ -1,30 +1,39 @@
-<div class="shell">
+<div class="shell" [attr.dir]="i18n.dir()">
   <header class="topbar">
     <div class="brand">
       <div class="brand-mark">FF</div>
       <div>
         <h1>FreshFlow</h1>
         <p class="brand-sub">
-          Batch Distribution &amp; Order Operations · As of <span class="mono">{{ store.referenceDate() }}</span>
+          {{ i18n.t('app.subtitle') }} <span class="mono">{{ store.referenceDate() }}</span>
         </p>
       </div>
     </div>
 
     <nav class="nav-tabs" aria-label="Main navigation">
+      <a routerLink="/overview" routerLinkActive="active" class="nav-tab">
+        {{ i18n.t('nav.overview') }}
+      </a>
       <a routerLink="/orders" routerLinkActive="active" class="nav-tab">
-        Orders &amp; Allocation
+        {{ i18n.t('nav.orders') }}
         @if (store.pendingReviewCount() > 0) {
           <span class="tab-pill">{{ store.pendingReviewCount() }}</span>
         }
       </a>
       <a routerLink="/inventory" routerLinkActive="active" class="nav-tab">
-        Inventory &amp; Expiry
+        {{ i18n.t('nav.inventory') }}
         @if (store.atRiskBatches().length > 0) {
           <span class="tab-pill tab-pill-warn">{{ store.atRiskBatches().length }}</span>
         }
       </a>
+      <a routerLink="/fulfillment" routerLinkActive="active" class="nav-tab">
+        {{ i18n.t('nav.fulfillment') }}
+        @if (store.pendingSubstitutionsCount() > 0) {
+          <span class="tab-pill">{{ store.pendingSubstitutionsCount() }}</span>
+        }
+      </a>
       <a routerLink="/customers" routerLinkActive="active" class="nav-tab">
-        Customers &amp; Pricing
+        {{ i18n.t('nav.customers') }}
         @if (store.creditRiskCount() > 0) {
           <span class="tab-pill tab-pill-danger">{{ store.creditRiskCount() }}</span>
         }
@@ -33,67 +42,49 @@
 
     <div class="sync-controls">
       <div class="sync-meta">
-        <span class="muted">Last synced:</span>
+        <span class="muted">{{ i18n.t('sync.lastSynced') }}</span>
         <span class="mono">{{ store.lastSyncedAt() ? (store.lastSyncedAt() | date: 'HH:mm:ss') : '—' }}</span>
       </div>
       <button type="button" class="btn btn-sm" (click)="store.loadAll()" [disabled]="store.loading()">
-        {{ store.loading() ? 'Syncing…' : 'Refresh' }}
+        {{ store.loading() ? i18n.t('sync.syncing') : i18n.t('sync.refresh') }}
       </button>
       <button
         type="button"
         class="btn btn-sm"
         [class.btn-primary]="store.autoSyncEnabled()"
         (click)="toggleAutoSync()"
-        title="Poll server every 10 seconds to detect concurrent updates"
       >
-        Auto-Sync: {{ store.autoSyncEnabled() ? 'ON' : 'OFF' }}
+        {{ store.autoSyncEnabled() ? i18n.t('sync.autoOn') : i18n.t('sync.autoOff') }}
       </button>
       <button type="button" class="btn btn-sm" (click)="showSimDrawer.set(!showSimDrawer())">
-        Simulation Tools
+        {{ i18n.t('sim.toolsBtn') }}
+      </button>
+      <button
+        type="button"
+        class="btn btn-sm btn-primary"
+        (click)="i18n.toggle()"
+        aria-label="Switch language"
+      >
+        {{ i18n.t('lang.switch') }}
       </button>
     </div>
   </header>
-
-  <section class="kpi-strip">
-    <div class="kpi-chip">
-      <span class="kpi-label">Pending Review</span>
-      <strong>{{ store.pendingReviewCount() }} orders</strong>
-    </div>
-    <div class="kpi-chip">
-      <span class="kpi-label">Pending Substitutions</span>
-      <strong>{{ store.pendingSubstitutionsCount() }}</strong>
-    </div>
-    <div class="kpi-chip" [class.kpi-warn]="store.atRiskBatches().length > 0">
-      <span class="kpi-label">At-Risk Stock (&le;4d)</span>
-      <strong>{{ store.atRiskBatches().length }} batches ({{ store.atRiskValue() | number: '1.0-0' }} EGP)</strong>
-    </div>
-    <div class="kpi-chip">
-      <span class="kpi-label">Shelf-Life Basis</span>
-      <strong class="mono">{{ store.shelfLifeBasis() }}</strong>
-    </div>
-    <div class="kpi-chip">
-      <span class="kpi-label">Version Conflicts</span>
-      <strong>{{ store.simulation()?.enableVersionConflicts ? 'Enabled (EVT-001)' : 'Disabled' }}</strong>
-    </div>
-  </section>
 
   @if (showSimDrawer()) {
     <section class="sim-panel card">
       <div class="sim-header">
         <div>
-          <strong>Live Review &amp; Concurrency Simulation Controls</strong>
-          <p class="muted">
-            Trigger deterministic stale reads, network drops with idempotent retry, or stricter shelf-life rules.
-          </p>
+          <strong>{{ i18n.t('sim.title') }}</strong>
+          <p class="muted">{{ i18n.t('sim.desc') }}</p>
         </div>
-        <button type="button" class="btn btn-sm" (click)="showSimDrawer.set(false)">Close</button>
+        <button type="button" class="btn btn-sm" (click)="showSimDrawer.set(false)">{{ i18n.t('sim.close') }}</button>
       </div>
       <div class="sim-actions">
         <label class="sim-field">
-          <span>Shelf-Life Basis</span>
+          <span>{{ i18n.t('sim.basisLabel') }}</span>
           <select class="select" [value]="store.shelfLifeBasis()" (change)="onBasisChange($event)">
-            <option value="ALLOCATION_DATE">ALLOCATION_DATE (from {{ store.referenceDate() }})</option>
-            <option value="DELIVERY_DATE">DELIVERY_DATE (stricter, on delivery date)</option>
+            <option value="ALLOCATION_DATE">{{ i18n.t('sim.basisAlloc') }}</option>
+            <option value="DELIVERY_DATE">{{ i18n.t('sim.basisDelivery') }}</option>
           </select>
         </label>
 
@@ -103,7 +94,7 @@
             [checked]="store.simulation()?.enableVersionConflicts ?? true"
             (change)="onToggleConflicts($event)"
           />
-          <span>Enable seed conflict EVT-001 on B-001</span>
+          <span>{{ i18n.t('sim.enableConflicts') }}</span>
         </label>
 
         <button
@@ -112,7 +103,7 @@
           (click)="store.simulateExternalBatchAllocation('B-001', 10)"
           [disabled]="store.mutating()"
         >
-          Simulate Other Operator (-10 on B-001)
+          {{ i18n.t('sim.otherOp') }}
         </button>
 
         <button
@@ -121,11 +112,11 @@
           (click)="store.armNextWriteFailure()"
           [disabled]="store.mutating()"
         >
-          {{ store.simulation()?.failNextWriteArmed ? 'Network Failure Armed' : 'Fail Next Write (Network)' }}
+          {{ store.simulation()?.failNextWriteArmed ? i18n.t('sim.failArmed') : i18n.t('sim.failArm') }}
         </button>
 
         <button type="button" class="btn btn-sm btn-danger" (click)="store.resetDataset()" [disabled]="store.mutating()">
-          Reset Seed Data
+          {{ i18n.t('sim.reset') }}
         </button>
       </div>
     </section>
@@ -139,10 +130,10 @@
       <div class="banner-actions">
         @if (b.retryAction) {
           <button type="button" class="btn btn-sm btn-primary" (click)="b.retryAction()" [disabled]="store.mutating()">
-            {{ b.retryLabel || 'Retry' }}
+            {{ b.retryLabel || i18n.t('common.retry') }}
           </button>
         }
-        <button type="button" class="btn btn-sm" (click)="store.dismissBanner()">Dismiss</button>
+        <button type="button" class="btn btn-sm" (click)="store.dismissBanner()">{{ i18n.t('common.dismiss') }}</button>
       </div>
     </div>
   }
@@ -154,15 +145,15 @@
         <p>{{ c.message }}</p>
         @if (c.currentBatch; as cb) {
           <div class="conflict-box">
-            <div><strong>Latest Server Batch:</strong> <span class="mono">{{ cb.id }}</span></div>
-            <div><strong>Version:</strong> <span class="mono">v{{ cb.version }}</span></div>
-            <div><strong>Received / Allocated:</strong> {{ cb.receivedQty }} / {{ cb.allocatedQty }}</div>
-            <div><strong>Available Now:</strong> {{ cb.receivedQty - cb.allocatedQty }}</div>
-            <div><strong>Status:</strong> {{ cb.status }}</div>
+            <div><strong>{{ i18n.t('conflict.serverBatch') }}</strong> <span class="mono">{{ cb.id }}</span></div>
+            <div><strong>{{ i18n.t('conflict.version') }}</strong> <span class="mono">v{{ cb.version }}</span></div>
+            <div><strong>{{ i18n.t('conflict.recvAlloc') }}</strong> {{ cb.receivedQty }} / {{ cb.allocatedQty }}</div>
+            <div><strong>{{ i18n.t('conflict.availNow') }}</strong> {{ cb.receivedQty - cb.allocatedQty }}</div>
+            <div><strong>{{ i18n.t('conflict.status') }}</strong> {{ i18n.codeLabel(cb.status) }}</div>
           </div>
         }
         <div class="modal-footer">
-          <button type="button" class="btn" (click)="store.dismissConflict()">Cancel</button>
+          <button type="button" class="btn" (click)="store.dismissConflict()">{{ i18n.t('common.cancel') }}</button>
           <button type="button" class="btn btn-primary" (click)="c.retryAction()" [disabled]="store.mutating()">
             {{ c.retryLabel }}
           </button>

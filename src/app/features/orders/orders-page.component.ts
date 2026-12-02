@@ -1,70 +1,81 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { AllocationPlan, planFefoAllocation, remainingItemQty } from '../../core/domain/allocation';
-import { computeOrderTotal, evaluateCreditExposure, validateCreditForAmount } from '../../core/domain/credit';
-import { BatchEligibility, availableQty, evaluateBatch } from '../../core/domain/eligibility';
-import { PriceAuditResult, PriceResolution, auditOrderItemPricing, resolveUnitPrice } from '../../core/domain/pricing';
-import { InventoryBatch, Order, OrderItem, OrderStatus } from '../../core/models/models';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { FormArray, FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { planFefoAllocation } from '../../core/domain/allocation';
+import { computeOrderTotal, validateCreditForAmount } from '../../core/domain/credit';
+import { PriceResolution, auditOrderItemPricing, resolveUnitPrice } from '../../core/domain/pricing';
+import { I18nService } from '../../core/i18n/i18n.service';
+import { Order, OrderStatus } from '../../core/models/models';
 import { FreshFlowStore } from '../../core/state/fresh-flow.store';
-
-interface BatchRowView {
-  batch: InventoryBatch;
-  eligibility: BatchEligibility;
-  fefoRank: number | null;
-  sessionAllocatedQty: number;
-}
-
-interface LineView {
-  item: OrderItem;
-  productName: string;
-  productSku: string;
-  unit: string;
-  fulfilledQty: number;
-  sessionAllocatedQty: number;
-  remainingNeeded: number;
-  plan: AllocationPlan;
-  priceAudit: PriceAuditResult | null;
-  batches: BatchRowView[];
-}
-
-interface DraftOrderLine {
-  productId: string;
-  quantity: number;
-}
 
 @Component({
   selector: 'app-orders-page',
-  imports: [FormsModule, DecimalPipe],
+  imports: [FormsModule, ReactiveFormsModule, DecimalPipe, RouterLink],
   templateUrl: './orders-page.component.html',
   styleUrl: './orders-page.component.css',
 })
-export class OrdersPageComponent {
+export class OrdersPageComponent implements OnInit {
   readonly store = inject(FreshFlowStore);
+  readonly i18n = inject(I18nService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly fb = inject(FormBuilder);
 
   readonly search = signal('');
   readonly statusFilter = signal<OrderStatus | 'ALL'>('ALL');
-  readonly selectedOrderId = signal<string>('ORD-1001');
 
-  // Inline manual batch allocation qty map (`${orderItemId}:${batchId}` -> number)
-  readonly manualAllocQty = signal<Record<string, number>>({});
-  // Inline dispatch qty map (`orderItemId` -> number)
-  readonly dispatchQty = signal<Record<string, number>>({});
-
-  // New Order Modal state
   readonly showNewOrderModal = signal(false);
-  readonly newOrderCustomerId = signal('CUST-002');
-  readonly newOrderDeliveryDate = signal('2026-12-05');
-  readonly newOrderAllowShortfall = signal(false);
-  readonly newOrderLines = signal<DraftOrderLine[]>([{ productId: 'P-005', quantity: 10 }]);
+  readonly newOrderForm = this.fb.group({
+    customerId: ['CUST-002', Validators.required],
+    requestedDeliveryDate: ['2026-12-05', Validators.required],
+    allowInsufficientStock: [false],
+    lines: this.fb.array([
+      this.fb.group({
+        productId: ['P-005', Validators.required],
+        quantity: [10, [Validators.required, Validators.min(1)]],
+      }),
+    ]),
+  });
+  private readonly newOrderFormValue = toSignal(this.newOrderForm.valueChanges, {
+    initialValue: this.newOrderForm.getRawValue(),
+  });
 
-  // Propose Substitution Modal state
-  readonly subModalTarget = signal<{ order: Order; item: OrderItem } | null>(null);
-  readonly subProposedProductId = signal('');
-  readonly subProposedQty = signal(1);
-  readonly subReason = signal('Insufficient eligible stock on requested product');
+  constructor() {
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      const orderId = params.get('orderId');
+      if (orderId) {
+        void this.router.navigate(['/orders', orderId]);
+        return;
+      }
+      const status = params.get('status') as OrderStatus | 'ALL' | null;
+      if (status) this.onStatusFilterChange(status);
+    });
+  }
+
+  ngOnInit(): void {
+    if (this.store.catalog()) void this.store.loadAll(true);
+  }
+
+  get draftLinesArray(): FormArray {
+    return this.newOrderForm.get('lines') as FormArray;
+  }
+
+  onSearchChange(value: string): void {
+    this.search.set(value);
+    const st = this.statusFilter();
+    void this.store.fetchFilteredOrders({ search: value, status: st === 'ALL' ? undefined : st });
+  }
+
+  onStatusFilterChange(value: OrderStatus | 'ALL'): void {
+    this.statusFilter.set(value);
+    void this.store.fetchFilteredOrders({ search: this.search(), status: value === 'ALL' ? undefined : value });
+  }
 
   readonly filteredOrders = computed(() => {
+    const asyncList = this.store.filteredOrders();
+    if (asyncList !== null) return asyncList;
     const q = this.search().trim().toLowerCase();
     const st = this.statusFilter();
     const custMap = this.store.customerMap();
@@ -78,124 +89,20 @@ export class OrdersPageComponent {
     });
   });
 
-  readonly selectedOrder = computed<Order | null>(() => {
-    const orders = this.store.orders();
-    return orders.find((o) => o.id === this.selectedOrderId()) ?? this.filteredOrders().at(0) ?? null;
-  });
-
-  readonly selectedCustomer = computed(() => {
-    const order = this.selectedOrder();
-    return order ? this.store.customerMap().get(order.customerId) ?? null : null;
-  });
-
-  readonly selectedCustomerExposure = computed(() => {
-    const c = this.selectedCustomer();
-    return c ? evaluateCreditExposure(c, this.store.orders()) : null;
-  });
-
-  readonly selectedOrderFulfillments = computed(() => {
-    const id = this.selectedOrder()?.id;
-    return id ? this.store.fulfillments().filter((f) => f.orderId === id) : [];
-  });
-
-  readonly selectedOrderSubstitutions = computed(() => {
-    const id = this.selectedOrder()?.id;
-    return id ? this.store.substitutions().filter((s) => s.orderId === id) : [];
-  });
-
-  readonly selectedOrderLines = computed<LineView[]>(() => {
-    const order = this.selectedOrder();
-    const customer = this.selectedCustomer();
-    const catalog = this.store.catalog();
-    if (!order || !customer || !catalog) return [];
-
-    const ctx = this.store.eligibilityContextFor(order.requestedDeliveryDate);
-    const allBatches = this.store.batches();
-    const allAllocs = this.store.allocations();
-    const products = this.store.productMap();
-
-    return order.items.map((item) => {
-      const product = products.get(item.productId);
-      const lineAllocs = allAllocs.filter((a) => a.orderId === order.id && a.orderItemId === item.id);
-      const sessionAllocatedQty = lineAllocs.reduce((s, a) => s + a.quantity, 0);
-      const fulfilledQty = item.fulfilledQty ?? 0;
-      const remainingNeeded = remainingItemQty(item, sessionAllocatedQty);
-
-      const plan = planFefoAllocation({
-        batches: allBatches,
-        customer,
-        item,
-        alreadyAllocatedQty: sessionAllocatedQty,
-        ctx,
-      });
-
-      const priceAudit = product
-        ? auditOrderItemPricing({
-            snapshotPrice: item.unitPriceSnapshot,
-            orderCreatedAt: order.createdAt,
-            product,
-            customer,
-            agreements: catalog.pricingAgreements,
-            promotions: catalog.promotions,
-          })
-        : null;
-
-      const productBatches = allBatches
-        .filter((b) => b.productId === item.productId)
-        .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate) || a.id.localeCompare(b.id));
-
-      let rankCounter = 1;
-      const batches: BatchRowView[] = productBatches.map((batch) => {
-        const eligibility = evaluateBatch(batch, customer, ctx);
-        const fefoRank = eligibility.eligible ? rankCounter++ : null;
-        const sessAlloc = lineAllocs.find((a) => a.batchId === batch.id)?.quantity ?? 0;
-        return { batch, eligibility, fefoRank, sessionAllocatedQty: sessAlloc };
-      });
-
-      return {
-        item,
-        productName: product?.name ?? item.productId,
-        productSku: product?.sku ?? '',
-        unit: product?.unit ?? '',
-        fulfilledQty,
-        sessionAllocatedQty,
-        remainingNeeded,
-        plan,
-        priceAudit,
-        batches,
-      };
-    });
-  });
-
-  readonly isLegacyPreAllocated = computed(() => {
-    const order = this.selectedOrder();
-    if (!order) return false;
-    const hasSessionAllocs = this.store.allocations().some((a) => a.orderId === order.id);
-    return order.status === 'ALLOCATED' && !hasSessionAllocs;
-  });
-
-  readonly canDispatchAny = computed(() => {
-    const order = this.selectedOrder();
-    if (!order || order.status === 'ON_HOLD' || order.status === 'CANCELLED' || order.status === 'FULFILLED') {
-      return false;
-    }
-    if (this.isLegacyPreAllocated()) return true;
-    return this.selectedOrderLines().some((l) => l.sessionAllocatedQty > 0);
-  });
-
-  // Live preview for New Order Modal
   readonly draftOrderPreview = computed(() => {
     const catalog = this.store.catalog();
-    const customer = this.store.customerMap().get(this.newOrderCustomerId());
+    const val = this.newOrderFormValue();
+    const customer = this.store.customerMap().get(val.customerId ?? '');
     if (!catalog || !customer) return null;
 
     const refDate = this.store.referenceDate();
-    const deliveryDate = this.newOrderDeliveryDate();
+    const deliveryDate = val.requestedDeliveryDate || refDate;
     const products = this.store.productMap();
     const batches = this.store.batches();
 
-    const lines = this.newOrderLines().map((line, idx) => {
-      const product = products.get(line.productId);
+    const lines = (val.lines ?? []).map((line, idx) => {
+      const qty = Math.max(0, Number(line?.quantity ?? 0));
+      const product = products.get(line?.productId ?? '');
       const price: PriceResolution | null = product
         ? resolveUnitPrice({
             product,
@@ -209,12 +116,12 @@ export class OrdersPageComponent {
         ? planFefoAllocation({
             batches,
             customer,
-            item: { id: `DRAFT-${idx}`, productId: product.id, requestedQty: Math.max(0, line.quantity) },
+            item: { id: `DRAFT-${idx}`, productId: product.id, requestedQty: qty },
             alreadyAllocatedQty: 0,
             ctx: { deliveryDate, referenceDate: refDate, basis: this.store.shelfLifeBasis() },
           })
         : null;
-      const lineTotal = price ? Math.round(price.unitPrice * Math.max(0, line.quantity) * 100) / 100 : 0;
+      const lineTotal = price ? Math.round(price.unitPrice * qty * 100) / 100 : 0;
       return { line, product, price, plan, lineTotal };
     });
 
@@ -222,26 +129,8 @@ export class OrdersPageComponent {
     const creditCheck = validateCreditForAmount(customer, this.store.orders(), totalAmount);
     const hasShortfall = lines.some((l) => (l.plan?.shortfallQty ?? 0) > 0);
 
-    return { customer, lines, totalAmount, creditCheck, hasShortfall };
+    return { customer, lines, totalAmount, creditCheck, hasShortfall, allowShortfall: Boolean(val.allowInsufficientStock) };
   });
-
-  readonly subPreviewPrice = computed(() => {
-    const target = this.subModalTarget();
-    const catalog = this.store.catalog();
-    const product = this.store.productMap().get(this.subProposedProductId());
-    if (!target || !catalog || !product) return null;
-    const customer = this.store.customerMap().get(target.order.customerId);
-    if (!customer) return null;
-    return resolveUnitPrice({
-      product,
-      customer,
-      agreements: catalog.pricingAgreements,
-      promotions: catalog.promotions,
-      asOfDate: this.store.referenceDate(),
-    });
-  });
-
-  // ---------- Order list helpers ----------
 
   orderTotal(order: Order): number {
     return computeOrderTotal(order);
@@ -270,180 +159,71 @@ export class OrdersPageComponent {
     });
   }
 
-  selectOrder(orderId: string): void {
-    this.selectedOrderId.set(orderId);
-  }
-
   statusBadgeClass(status: string): string {
     switch (status) {
       case 'ALLOCATED':
       case 'FULFILLED':
-      case 'APPROVED':
         return 'badge badge-success';
       case 'PARTIALLY_FULFILLED':
-      case 'PENDING_CUSTOMER_APPROVAL':
         return 'badge badge-info';
       case 'PENDING_REVIEW':
         return 'badge badge-warning';
       case 'ON_HOLD':
       case 'CANCELLED':
-      case 'REJECTED':
         return 'badge badge-danger';
       default:
         return 'badge badge-neutral';
     }
   }
 
-  // ---------- Batch allocation actions ----------
-
-  allocInputKey(itemId: string, batchId: string): string {
-    return `${itemId}:${batchId}`;
-  }
-
-  getManualQty(line: LineView, row: BatchRowView): number {
-    const key = this.allocInputKey(line.item.id, row.batch.id);
-    const existing = this.manualAllocQty()[key];
-    if (existing !== undefined) return existing;
-    return Math.max(0, Math.min(line.remainingNeeded, row.eligibility.availableQty));
-  }
-
-  setManualQty(itemId: string, batchId: string, val: number): void {
-    const key = this.allocInputKey(itemId, batchId);
-    this.manualAllocQty.update((m) => ({ ...m, [key]: Number(val) }));
-  }
-
-  async onManualAllocate(order: Order, line: LineView, row: BatchRowView): Promise<void> {
-    const qty = this.getManualQty(line, row);
-    await this.store.allocateBatch({
-      orderId: order.id,
-      orderItemId: line.item.id,
-      batchId: row.batch.id,
-      quantity: qty,
-      expectedBatchVersion: row.batch.version,
-    });
-  }
-
-  async onReleaseAllocation(order: Order, line: LineView, row: BatchRowView): Promise<void> {
-    if (row.sessionAllocatedQty <= 0) return;
-    await this.store.releaseAllocation(
-      order.id,
-      line.item.id,
-      row.batch.id,
-      row.sessionAllocatedQty,
-      row.batch.version,
-    );
-  }
-
-  // ---------- Fulfillment dispatch ----------
-
-  maxDispatchable(line: LineView): number {
-    if (this.isLegacyPreAllocated()) {
-      return Math.max(0, line.item.requestedQty - line.fulfilledQty);
-    }
-    return line.sessionAllocatedQty;
-  }
-
-  getDispatchQty(line: LineView): number {
-    const val = this.dispatchQty()[line.item.id];
-    if (val !== undefined) return val;
-    return this.maxDispatchable(line);
-  }
-
-  setDispatchQty(itemId: string, val: number): void {
-    this.dispatchQty.update((m) => ({ ...m, [itemId]: Number(val) }));
-  }
-
-  async onDispatchShipment(order: Order): Promise<void> {
-    const items = this.selectedOrderLines()
-      .map((line) => ({
-        orderItemId: line.item.id,
-        quantity: this.getDispatchQty(line),
-      }))
-      .filter((i) => i.quantity > 0);
-    if (items.length === 0) return;
-
-    const res = await this.store.dispatchFulfillment(order, items);
-    if (res.ok) {
-      this.dispatchQty.set({});
-    }
-  }
-
-  // ---------- Substitutions ----------
-
-  openSubModal(order: Order, item: OrderItem): void {
-    const product = this.store.productMap().get(item.productId);
-    const allProducts = (this.store.catalog()?.products ?? []).filter((p) => p.active && p.id !== item.productId);
-    const preferred = product?.substitutableWith.find((id) => id !== item.productId);
-    this.subProposedProductId.set(preferred ?? allProducts[0]?.id ?? '');
-    this.subProposedQty.set(Math.max(1, item.requestedQty - (item.fulfilledQty ?? 0)));
-    this.subReason.set('Insufficient eligible stock on requested product');
-    this.subModalTarget.set({ order, item });
-  }
-
-  async submitSubstitution(): Promise<void> {
-    const target = this.subModalTarget();
-    if (!target) return;
-    const res = await this.store.proposeSubstitution({
-      orderId: target.order.id,
-      orderItemId: target.item.id,
-      proposedProductId: this.subProposedProductId(),
-      proposedQty: Number(this.subProposedQty()),
-      reason: this.subReason(),
-    });
-    if (res.ok) this.subModalTarget.set(null);
-  }
-
-  availableSubstituteProducts(currentProductId: string) {
-    const current = this.store.productMap().get(currentProductId);
-    const recommended = new Set(current?.substitutableWith ?? []);
-    return (this.store.catalog()?.products ?? [])
-      .filter((p) => p.active && p.id !== currentProductId)
-      .map((p) => ({ product: p, recommended: recommended.has(p.id) }))
-      .sort((a, b) => Number(b.recommended) - Number(a.recommended) || a.product.name.localeCompare(b.product.name));
-  }
-
-  // ---------- New Order Modal ----------
-
   openNewOrderModal(): void {
     const firstActive = this.store.customers().find((c) => c.status === 'ACTIVE');
-    if (firstActive) this.newOrderCustomerId.set(firstActive.id);
-    this.newOrderDeliveryDate.set('2026-12-05');
-    this.newOrderAllowShortfall.set(false);
-    this.newOrderLines.set([{ productId: 'P-005', quantity: 10 }]);
+    this.draftLinesArray.clear();
+    this.draftLinesArray.push(
+      this.fb.group({
+        productId: ['P-005', Validators.required],
+        quantity: [10, [Validators.required, Validators.min(1)]],
+      }),
+    );
+    this.newOrderForm.patchValue({
+      customerId: firstActive?.id ?? 'CUST-002',
+      requestedDeliveryDate: '2026-12-05',
+      allowInsufficientStock: false,
+    });
     this.showNewOrderModal.set(true);
   }
 
   addDraftLine(): void {
-    const used = new Set(this.newOrderLines().map((l) => l.productId));
+    const used = new Set(this.draftLinesArray.controls.map((c) => c.get('productId')?.value as string));
     const nextProd = (this.store.catalog()?.products ?? []).find((p) => p.active && !used.has(p.id));
     if (!nextProd) return;
-    this.newOrderLines.update((lines) => [...lines, { productId: nextProd.id, quantity: 10 }]);
-  }
-
-  removeDraftLine(index: number): void {
-    this.newOrderLines.update((lines) => lines.filter((_, i) => i !== index));
-  }
-
-  updateDraftLine(index: number, patch: Partial<DraftOrderLine>): void {
-    this.newOrderLines.update((lines) =>
-      lines.map((l, i) => (i === index ? { ...l, ...patch } : l)),
+    this.draftLinesArray.push(
+      this.fb.group({
+        productId: [nextProd.id, Validators.required],
+        quantity: [10, [Validators.required, Validators.min(1)]],
+      }),
     );
   }
 
+  removeDraftLine(index: number): void {
+    this.draftLinesArray.removeAt(index);
+  }
+
   async submitNewOrder(): Promise<void> {
+    if (this.newOrderForm.invalid) return;
+    const val = this.newOrderForm.getRawValue();
     const res = await this.store.createOrder({
-      customerId: this.newOrderCustomerId(),
-      requestedDeliveryDate: this.newOrderDeliveryDate(),
-      items: this.newOrderLines().map((l) => ({ productId: l.productId, quantity: Number(l.quantity) })),
-      allowInsufficientStock: this.newOrderAllowShortfall(),
+      customerId: val.customerId ?? '',
+      requestedDeliveryDate: val.requestedDeliveryDate ?? '',
+      items: (val.lines ?? []).map((l) => ({
+        productId: l?.productId ?? '',
+        quantity: Number(l?.quantity ?? 0),
+      })),
+      allowInsufficientStock: Boolean(val.allowInsufficientStock),
     });
     if (res.ok) {
       this.showNewOrderModal.set(false);
-      this.selectedOrderId.set(res.data.id);
+      void this.router.navigate(['/orders', res.data.id]);
     }
-  }
-
-  batchAvailable(b: InventoryBatch): number {
-    return availableQty(b);
   }
 }

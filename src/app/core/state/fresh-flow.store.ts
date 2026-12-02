@@ -7,6 +7,7 @@ import {
   ApiResult,
   CreateOrderCommand,
   FreshFlowApi,
+  OrderFilter,
   ProposeSubstitutionCommand,
   ReferenceCatalog,
   SimulationStatusSnapshot,
@@ -59,6 +60,7 @@ export class FreshFlowStore {
 
   readonly catalog = signal<ReferenceCatalog | null>(null);
   readonly orders = signal<Order[]>([]);
+  readonly filteredOrders = signal<Order[] | null>(null);
   readonly customers = signal<Customer[]>([]);
   readonly batches = signal<InventoryBatch[]>([]);
   readonly allocations = signal<Allocation[]>([]);
@@ -72,6 +74,7 @@ export class FreshFlowStore {
   readonly autoSyncEnabled = signal(false);
   readonly banner = signal<NotificationBanner | null>(null);
   readonly conflict = signal<ConflictPrompt | null>(null);
+  private ordersQuerySeq = 0;
 
   readonly referenceDate = computed(() => this.catalog()?.meta.asOf.slice(0, 10) ?? '2026-12-01');
   readonly shelfLifeBasis = computed<ShelfLifeBasis>(() => this.simulation()?.shelfLifeBasis ?? 'ALLOCATION_DATE');
@@ -108,6 +111,10 @@ export class FreshFlowStore {
     () => this.substitutions().filter((s) => s.status === 'PENDING_CUSTOMER_APPROVAL').length,
   );
 
+  readonly firstPendingSubOrderId = computed(
+    () => this.substitutions().find((s) => s.status === 'PENDING_CUSTOMER_APPROVAL')?.orderId ?? 'ORD-1003',
+  );
+
   readonly atRiskBatches = computed(() => {
     const ref = this.referenceDate();
     const products = this.productMap();
@@ -131,6 +138,7 @@ export class FreshFlowStore {
 
   async loadAll(silent = false): Promise<void> {
     if (!silent) this.loading.set(true);
+    const seq = ++this.ordersQuerySeq;
     try {
       const [catRes, ordRes, custRes, invRes, allocRes, fulRes, subRes, simRes] = await Promise.all([
         this.api.getCatalog(),
@@ -144,7 +152,10 @@ export class FreshFlowStore {
       ]);
 
       if (catRes.ok) this.catalog.set(catRes.data);
-      if (ordRes.ok) this.orders.set(ordRes.data);
+      if (ordRes.ok) {
+        this.orders.set(ordRes.data);
+        if (seq === this.ordersQuerySeq) this.filteredOrders.set(null);
+      }
       if (custRes.ok) this.customers.set(custRes.data);
       if (invRes.ok) this.batches.set(invRes.data);
       if (allocRes.ok) this.allocations.set(allocRes.data);
@@ -154,6 +165,20 @@ export class FreshFlowStore {
       this.lastSyncedAt.set(new Date());
     } finally {
       if (!silent) this.loading.set(false);
+    }
+  }
+
+  /**
+   * Async order search/filter guarded by monotonic sequence id so slower older responses
+   * never overwrite newer filter results (Verification Scenario 9).
+   * Keeps `orders` intact so credit exposure and KPIs always see all active orders.
+   */
+  async fetchFilteredOrders(filter?: OrderFilter): Promise<void> {
+    const seq = ++this.ordersQuerySeq;
+    const res = await this.api.getOrders(filter);
+    if (res.ok && seq === this.ordersQuerySeq) {
+      this.filteredOrders.set(res.data);
+      this.lastSyncedAt.set(new Date());
     }
   }
 

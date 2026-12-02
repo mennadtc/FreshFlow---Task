@@ -686,6 +686,8 @@ export class MockApiService extends FreshFlowApi {
     );
 
     item.substitutedFromProductId = item.productId;
+    item.originalRequestedQty = item.originalRequestedQty ?? item.requestedQty;
+    item.originalUnitPriceSnapshot = item.originalUnitPriceSnapshot ?? item.unitPriceSnapshot;
     item.productId = sub.proposedProductId;
     item.requestedQty = (item.fulfilledQty ?? 0) + sub.proposedQty;
     item.unitPriceSnapshot = sub.proposedUnitPrice;

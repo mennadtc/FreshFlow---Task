@@ -1,0 +1,458 @@
+<div class="detail-page">
+  <div>
+    <a routerLink="/orders" class="btn btn-sm">{{ i18n.t('orders.backToList') }}</a>
+  </div>
+
+  @if (order(); as ord) {
+    @let cust = customer();
+    @let exp = exposure();
+
+    <!-- Order Summary Header -->
+    <div class="card detail-header">
+      <div class="detail-title-row">
+        <div>
+          <div class="detail-id-line">
+            <h2>{{ ord.id }}</h2>
+            <span class="badge badge-neutral mono">v{{ ord.version }}</span>
+            <span [class]="statusBadgeClass(ord.status)">{{ i18n.codeLabel(ord.status) }}</span>
+            @if (cust?.status === 'ON_HOLD') {
+              <span class="badge badge-danger">{{ i18n.t('orders.custOnHoldBadge') }}</span>
+            }
+          </div>
+          <p class="muted">
+            <strong>{{ cust?.name }}</strong> ({{ cust?.type }}) · {{ i18n.t('orders.delivery') }}
+            <span class="mono">{{ ord.requestedDeliveryDate }}</span> · {{ i18n.t('orders.minShelfLife') }}
+            <strong>{{ cust?.minimumRemainingShelfLifeDays }}d</strong> ({{ store.shelfLifeBasis() }})
+          </p>
+        </div>
+        @if (ord.status !== 'CANCELLED' && ord.status !== 'FULFILLED') {
+          <button
+            type="button"
+            class="btn btn-sm btn-danger"
+            (click)="store.cancelOrder(ord)"
+            [disabled]="store.mutating()"
+          >
+            {{ i18n.t('orders.cancelOrder') }}
+          </button>
+        }
+      </div>
+
+      @if (exp) {
+        <div class="credit-bar-box" [class.credit-danger]="exp.overLimit || exp.onHold">
+          <div class="credit-bar-text">
+            <span>
+              <strong>{{ i18n.t('orders.creditExposure') }}</strong> {{ exp.totalExposure | number: '1.0-2' }} /
+              {{ exp.creditLimit | number: '1.0-0' }} EGP ({{ exp.utilizationPercent }}%)
+            </span>
+            <span class="muted">
+              {{ i18n.t('orders.outstanding') }} {{ exp.outstandingBalance | number: '1.0-0' }} ·
+              {{ i18n.t('orders.reservations') }} {{ exp.activeReservations | number: '1.0-0' }} ·
+              {{ i18n.t('orders.thisOrderReserved') }} <strong>{{ ord.creditReservation | number: '1.0-2' }} EGP</strong> ·
+              {{ i18n.t('orders.available') }} <strong>{{ exp.availableCredit | number: '1.0-2' }} EGP</strong>
+            </span>
+          </div>
+          <div class="credit-meter">
+            <div
+              class="credit-meter-fill"
+              [style.width.%]="exp.utilizationPercent > 100 ? 100 : exp.utilizationPercent"
+              [class.over]="exp.overLimit || exp.onHold"
+            ></div>
+          </div>
+        </div>
+      }
+    </div>
+
+    <!-- Focused Inner Tabs -->
+    <div class="subtabs" role="tablist">
+      <button
+        type="button"
+        class="subtab"
+        [class.active]="activeTab() === 'allocation'"
+        (click)="activeTab.set('allocation')"
+      >
+        {{ i18n.t('orders.tabAllocation') }} ({{ lines().length }})
+      </button>
+      <button
+        type="button"
+        class="subtab"
+        [class.active]="activeTab() === 'fulfillment'"
+        (click)="activeTab.set('fulfillment')"
+      >
+        {{ i18n.t('orders.tabFulfillment') }} ({{ fulfillments().length }})
+      </button>
+      <button
+        type="button"
+        class="subtab"
+        [class.active]="activeTab() === 'substitutions'"
+        (click)="activeTab.set('substitutions')"
+      >
+        {{ i18n.t('orders.tabSubstitutions') }} ({{ substitutions().length }})
+      </button>
+    </div>
+
+    <!-- TAB 1: Items & FEFO Allocation -->
+    @if (activeTab() === 'allocation') {
+      @for (line of lines(); track line.item.id) {
+        <div class="card line-card">
+          <div class="line-header">
+            <div>
+              <div class="line-title">
+                <span class="mono muted">{{ line.item.id }}</span>
+                <strong>{{ line.productName }}</strong>
+                <span class="mono muted">({{ line.productSku }})</span>
+                @if (line.item.substitutedFromProductId) {
+                  <span class="badge badge-info">
+                    {{ i18n.t('orders.substitutedFrom') }}
+                    {{ store.productMap().get(line.item.substitutedFromProductId)?.name ?? line.item.substitutedFromProductId }}
+                    @if (line.item.originalRequestedQty !== undefined) {
+                      ({{ i18n.t('orders.orig') }} {{ line.item.originalRequestedQty }} @ {{ line.item.originalUnitPriceSnapshot }} EGP)
+                    }
+                  </span>
+                }
+              </div>
+              <div class="line-stats">
+                <span>{{ i18n.t('orders.requested') }} <strong>{{ line.item.requestedQty }} {{ line.unit }}</strong></span>
+                <span>{{ i18n.t('orders.fulfilled') }} <strong>{{ line.fulfilledQty }}</strong></span>
+                <span>{{ i18n.t('orders.sessionAllocated') }} <strong>{{ line.sessionAllocatedQty }}</strong></span>
+                <span>{{ i18n.t('orders.remainingToAlloc') }} <strong>{{ line.remainingNeeded }}</strong></span>
+                <span>{{ i18n.t('orders.snapshotPrice') }} <strong>{{ line.item.unitPriceSnapshot }} EGP/{{ line.unit }}</strong></span>
+              </div>
+            </div>
+
+            <div class="line-actions">
+              <button
+                type="button"
+                class="btn btn-sm"
+                (click)="openSubModal(ord, line.item)"
+                [disabled]="store.mutating() || ord.status === 'CANCELLED' || ord.status === 'FULFILLED'"
+              >
+                {{ i18n.t('orders.proposeSub') }}
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm btn-primary"
+                (click)="store.autoAllocateLine(ord, line.item)"
+                [disabled]="store.mutating() || line.remainingNeeded === 0 || ord.status === 'CANCELLED' || ord.status === 'FULFILLED'"
+              >
+                {{ i18n.t('orders.autoAlloc') }}
+              </button>
+            </div>
+          </div>
+
+          @if (line.priceAudit && !line.priceAudit.matches) {
+            <div class="line-alert-warn">
+              <strong>{{ i18n.t('orders.pricingAlertTitle') }}</strong>
+              <span class="mono">{{ line.priceAudit.snapshotPrice }} EGP</span> &rarr;
+              <span class="mono">{{ line.priceAudit.expectedPrice }} EGP</span>
+              ({{ i18n.codeLabel(line.priceAudit.resolution.source) }}). {{ i18n.t('orders.pricingAlertBody') }}
+            </div>
+          }
+
+          <div class="feasibility-strip">
+            <span>
+              {{ i18n.t('orders.eligibleStock') }} <strong>{{ line.plan.totalEligibleAvailable }} {{ line.unit }}</strong>
+              <span class="muted">({{ i18n.t('orders.physicalTotal') }} {{ line.plan.totalPhysicalAvailable }})</span>
+            </span>
+            @if (line.plan.shortfallQty > 0) {
+              <span class="badge badge-danger">
+                {{ i18n.t('orders.shortfallPrefix') }} {{ line.plan.shortfallQty }} {{ line.unit }}
+                {{ i18n.t('orders.shortfallSuffix') }}
+              </span>
+            } @else if (line.plan.steps.length > 0) {
+              <span class="muted">
+                {{ i18n.t('orders.fefoPreview') }}
+                @for (step of line.plan.steps; track step.batchId; let last = $last) {
+                  <span class="mono">{{ step.batchId }}({{ step.quantity }})</span>{{ last ? '' : ' + ' }}
+                }
+              </span>
+            }
+          </div>
+
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>{{ i18n.t('orders.thBatch') }}</th>
+                  <th>{{ i18n.t('orders.thWarehouse') }}</th>
+                  <th>{{ i18n.t('orders.thExpiry') }}</th>
+                  <th>{{ i18n.t('orders.thShelfLife') }}</th>
+                  <th>{{ i18n.t('orders.thAvailable') }}</th>
+                  <th>{{ i18n.t('orders.thEligibility') }}</th>
+                  <th>{{ i18n.t('orders.thSessionAlloc') }}</th>
+                  <th>{{ i18n.t('orders.thManualAction') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of line.batches; track row.batch.id) {
+                  <tr [class.row-ineligible]="!row.eligibility.eligible">
+                    <td>
+                      <span class="mono"><strong>{{ row.batch.id }}</strong></span>
+                      <span class="badge badge-neutral mono">v{{ row.batch.version }}</span>
+                      @if (row.fefoRank === 1) {
+                        <span class="badge badge-success">FEFO #1</span>
+                      } @else if (row.fefoRank !== null) {
+                        <span class="badge badge-neutral">FEFO #{{ row.fefoRank }}</span>
+                      }
+                    </td>
+                    <td>{{ store.warehouseMap().get(row.batch.warehouseId)?.name ?? row.batch.warehouseId }}</td>
+                    <td class="mono">{{ row.batch.expiryDate }}</td>
+                    <td>
+                      {{ row.eligibility.remainingShelfLifeDays }}d
+                      <span class="muted">/ min {{ row.eligibility.requiredShelfLifeDays }}d</span>
+                    </td>
+                    <td>
+                      <strong>{{ row.eligibility.availableQty }}</strong>
+                      <span class="muted">/ {{ row.batch.receivedQty }}</span>
+                    </td>
+                    <td>
+                      @if (row.eligibility.eligible) {
+                        <span class="badge badge-success">{{ i18n.t('orders.eligible') }}</span>
+                      } @else {
+                        <span class="badge badge-danger">{{ i18n.codeLabel(row.eligibility.reason) }}</span>
+                      }
+                    </td>
+                    <td>
+                      @if (row.sessionAllocatedQty > 0) {
+                        <span class="mono"><strong>{{ row.sessionAllocatedQty }}</strong></span>
+                        <button
+                          type="button"
+                          class="btn btn-sm"
+                          style="margin-inline-start: 6px"
+                          (click)="onReleaseAllocation(ord, line, row)"
+                          [disabled]="store.mutating()"
+                        >
+                          {{ i18n.t('orders.release') }}
+                        </button>
+                      } @else {
+                        <span class="muted">—</span>
+                      }
+                    </td>
+                    <td>
+                      <div class="alloc-controls">
+                        <input
+                          type="number"
+                          class="input qty-input"
+                          min="1"
+                          [max]="row.eligibility.availableQty"
+                          [ngModel]="getManualQty(line, row)"
+                          (ngModelChange)="setManualQty(line.item.id, row.batch.id, $event)"
+                        />
+                        <button
+                          type="button"
+                          class="btn btn-sm"
+                          [class.btn-primary]="row.fefoRank === 1"
+                          (click)="onManualAllocate(ord, line, row)"
+                          [disabled]="store.mutating() || ord.status === 'CANCELLED' || ord.status === 'FULFILLED'"
+                          [title]="row.fefoRank && row.fefoRank > 1 ? i18n.t('orders.nonFefoTip') : ''"
+                        >
+                          {{ i18n.t('orders.allocate') }}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      }
+    }
+
+    <!-- TAB 2: Fulfillment & Partial Dispatch -->
+    @if (activeTab() === 'fulfillment') {
+      <div class="card section-card">
+        <div class="section-header-row">
+          <div>
+            <h3>{{ i18n.t('orders.fulTitle') }}</h3>
+            <p class="muted">{{ i18n.t('orders.fulDesc') }}</p>
+          </div>
+          @if (canDispatchAny()) {
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              (click)="onDispatchShipment(ord)"
+              [disabled]="store.mutating()"
+            >
+              {{ i18n.t('orders.dispatchBtn') }}
+            </button>
+          }
+        </div>
+
+        @if (canDispatchAny()) {
+          <div class="dispatch-grid">
+            @for (line of lines(); track line.item.id) {
+              @let maxQty = maxDispatchable(line);
+              @if (maxQty > 0) {
+                <label class="dispatch-item">
+                  <span>
+                    <strong>{{ line.productName }}</strong> ({{ line.item.id }}) · {{ i18n.t('orders.max') }} {{ maxQty }} {{ line.unit }}
+                  </span>
+                  <input
+                    type="number"
+                    class="input qty-input"
+                    min="0"
+                    [max]="maxQty"
+                    [ngModel]="getDispatchQty(line)"
+                    (ngModelChange)="setDispatchQty(line.item.id, $event)"
+                  />
+                </label>
+              }
+            }
+          </div>
+        } @else {
+          <p class="muted">{{ i18n.t('orders.allocFirst') }}</p>
+        }
+
+        @if (fulfillments().length > 0) {
+          <h4 style="margin: 14px 0 8px">{{ i18n.t('orders.dispatchedShipments') }}</h4>
+          <table class="table">
+            <thead>
+              <tr>
+                <th>{{ i18n.t('orders.fulThId') }}</th>
+                <th>{{ i18n.t('orders.fulThShipNo') }}</th>
+                <th>{{ i18n.t('orders.fulThStatus') }}</th>
+                <th>{{ i18n.t('orders.fulThAt') }}</th>
+                <th>{{ i18n.t('orders.fulThItems') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (ful of fulfillments(); track ful.id) {
+                <tr>
+                  <td class="mono">{{ ful.id }}</td>
+                  <td>#{{ ful.shipmentNo }}</td>
+                  <td><span class="badge badge-success">{{ i18n.codeLabel(ful.status) }}</span></td>
+                  <td class="mono">{{ ful.dispatchedAt }}</td>
+                  <td>
+                    @for (fi of ful.items; track fi.orderItemId; let last = $last) {
+                      <span>
+                        {{ store.productMap().get(fi.productId)?.name ?? fi.productId }}: <strong>{{ fi.qty }}</strong>
+                      </span>{{ last ? '' : ', ' }}
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+      </div>
+    }
+
+    <!-- TAB 3: Substitutions -->
+    @if (activeTab() === 'substitutions') {
+      <div class="card section-card">
+        <h3>{{ i18n.t('orders.subTitle') }} ({{ substitutions().length }})</h3>
+        @if (substitutions().length === 0) {
+          <p class="muted">{{ i18n.t('orders.subEmpty') }}</p>
+        } @else {
+          <table class="table">
+            <thead>
+              <tr>
+                <th>{{ i18n.t('orders.subThId') }}</th>
+                <th>{{ i18n.t('orders.subThLine') }}</th>
+                <th>{{ i18n.t('orders.subThSwap') }}</th>
+                <th>{{ i18n.t('orders.subThQty') }}</th>
+                <th>{{ i18n.t('orders.subThPrice') }}</th>
+                <th>{{ i18n.t('orders.subThStatus') }}</th>
+                <th>{{ i18n.t('orders.subThAction') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (sub of substitutions(); track sub.id) {
+                <tr>
+                  <td class="mono">{{ sub.id }}</td>
+                  <td class="mono">{{ sub.orderItemId }}</td>
+                  <td>
+                    {{ store.productMap().get(sub.requestedProductId)?.name ?? sub.requestedProductId }}
+                    &rarr;
+                    <strong>{{ store.productMap().get(sub.proposedProductId)?.name ?? sub.proposedProductId }}</strong>
+                  </td>
+                  <td>{{ sub.requestedQty }} &rarr; {{ sub.proposedQty }}</td>
+                  <td class="mono">{{ sub.proposedUnitPrice }} EGP</td>
+                  <td><span [class]="statusBadgeClass(sub.status)">{{ i18n.codeLabel(sub.status) }}</span></td>
+                  <td>
+                    @if (sub.status === 'PENDING_CUSTOMER_APPROVAL') {
+                      <div class="alloc-controls">
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-primary"
+                          (click)="store.respondToSubstitution(sub, 'APPROVE', ord.version)"
+                          [disabled]="store.mutating()"
+                        >
+                          {{ i18n.t('orders.approve') }}
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-danger"
+                          (click)="store.respondToSubstitution(sub, 'REJECT', ord.version)"
+                          [disabled]="store.mutating()"
+                        >
+                          {{ i18n.t('orders.reject') }}
+                        </button>
+                      </div>
+                    } @else {
+                      <span class="muted">{{ sub.respondedAt ?? i18n.t('orders.resolved') }}</span>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+      </div>
+    }
+  } @else {
+    <div class="card section-card muted">{{ i18n.t('orders.empty') }}</div>
+  }
+</div>
+
+@if (subModalTarget(); as target) {
+  <div class="modal-backdrop">
+    <form class="modal-panel" [formGroup]="subForm" (ngSubmit)="submitSubstitution()">
+      <div class="section-header-row">
+        <h2 style="margin: 0">{{ i18n.t('subModal.title') }} ({{ target.order.id }} / {{ target.item.id }})</h2>
+        <button type="button" class="btn btn-sm" (click)="subModalTarget.set(null)">{{ i18n.t('sim.close') }}</button>
+      </div>
+      <p class="muted">
+        {{ i18n.t('subModal.replacing') }} <strong>{{ store.productMap().get(target.item.productId)?.name }}</strong>.
+        {{ i18n.t('subModal.note') }}
+      </p>
+
+      <div class="form-grid">
+        <label>
+          <span>{{ i18n.t('subModal.proposedProd') }}</span>
+          <select class="select" formControlName="proposedProductId">
+            @for (opt of availableSubstituteProducts(target.item.productId); track opt.product.id) {
+              <option [value]="opt.product.id">
+                {{ opt.recommended ? i18n.t('subModal.recommendedTag') : '' }}{{ opt.product.name }} ({{ opt.product.unit }})
+              </option>
+            }
+          </select>
+        </label>
+
+        <label>
+          <span>{{ i18n.t('subModal.proposedQty') }}</span>
+          <input type="number" class="input" min="1" formControlName="proposedQty" />
+        </label>
+      </div>
+
+      <label style="display: flex; flex-direction: column; gap: 4px; margin-top: 10px">
+        <span>{{ i18n.t('subModal.reason') }}</span>
+        <input type="text" class="input" formControlName="reason" />
+      </label>
+
+      @if (subPreviewPrice(); as sp) {
+        <div class="preview-summary">
+          {{ i18n.t('subModal.resolvedPrice') }} <strong>{{ sp.unitPrice }} EGP</strong>
+          <span class="badge badge-info">{{ i18n.codeLabel(sp.source) }}</span>
+        </div>
+      }
+
+      <div class="modal-footer">
+        <button type="button" class="btn" (click)="subModalTarget.set(null)">{{ i18n.t('common.cancel') }}</button>
+        <button type="submit" class="btn btn-primary" [disabled]="store.mutating() || subForm.invalid">
+          {{ i18n.t('subModal.submit') }}
+        </button>
+      </div>
+    </form>
+  </div>
+}

@@ -74,6 +74,8 @@ export interface OrderItem {
   fulfilledQty?: number;
   unitPriceSnapshot: number; // price at order creation; never recompute from the catalog
   substitutedFromProductId?: string;
+  originalRequestedQty?: number;
+  originalUnitPriceSnapshot?: number;
 }
 
 export interface Order {

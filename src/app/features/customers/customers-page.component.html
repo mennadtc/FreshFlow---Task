@@ -1,222 +1,247 @@
 <div class="cust-page">
-  <section class="card section-card">
-    <div class="section-header">
-      <div>
-        <h2>Customers &amp; Credit Exposure</h2>
-        <p class="muted">
-          Monitor outstanding balances, active order credit reservations, account holds, and shelf-life/stacking policies.
-        </p>
-      </div>
-    </div>
+  <div class="subtabs" role="tablist">
+    <button
+      type="button"
+      class="subtab"
+      [class.active]="activeTab() === 'credit'"
+      (click)="activeTab.set('credit')"
+    >
+      {{ i18n.t('cust.tabCredit') }} ({{ customerRows().length }})
+    </button>
+    <button
+      type="button"
+      class="subtab"
+      [class.active]="activeTab() === 'pricing'"
+      (click)="activeTab.set('pricing')"
+    >
+      {{ i18n.t('cust.tabPricing') }}
+    </button>
+  </div>
 
-    <div class="table-wrap">
-      <table class="table">
-        <thead>
-          <tr>
-            <th>Customer</th>
-            <th>Status</th>
-            <th>Policy</th>
-            <th>Credit Limit</th>
-            <th>Exposure (Outst + Resv)</th>
-            <th>Available</th>
-            <th>Record Payment</th>
-            <th>Hold Control</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (row of customerRows(); track row.customer.id) {
+  @if (activeTab() === 'credit') {
+    <section class="card section-card">
+      <div class="section-header" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap">
+        <div>
+          <h2>{{ i18n.t('cust.title') }}</h2>
+          <p class="muted">{{ i18n.t('cust.desc') }}</p>
+        </div>
+        <button type="button" class="btn btn-sm" [class.btn-primary]="onlyRisk()" (click)="onlyRisk.set(!onlyRisk())">
+          {{ onlyRisk() ? i18n.t('cust.filterRiskOn') : i18n.t('cust.filterRiskOff') }}
+        </button>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
             <tr>
-              <td>
-                <div><strong>{{ row.customer.name }}</strong></div>
-                <div class="mono muted">{{ row.customer.id }} · {{ row.customer.type }} · Net {{ row.customer.paymentTermsDays }}d</div>
-              </td>
-              <td>
-                <span [class]="row.customer.status === 'ON_HOLD' ? 'badge badge-danger' : 'badge badge-success'">
-                  {{ row.customer.status }}
-                </span>
-              </td>
-              <td>
-                <div>Min Shelf Life: <strong>{{ row.customer.minimumRemainingShelfLifeDays }}d</strong></div>
-                <div class="muted" style="font-size: 12px">
-                  Stacking: <strong>{{ row.customer.allowContractPromotionStacking ? 'Allowed' : 'Disabled' }}</strong>
-                </div>
-              </td>
-              <td class="mono">{{ row.exposure.creditLimit | number: '1.0-0' }} EGP</td>
-              <td>
-                <div>
-                  <strong [class.text-danger]="row.exposure.overLimit">
-                    {{ row.exposure.totalExposure | number: '1.0-2' }} EGP
+              <th>{{ i18n.t('cust.thCustomer') }}</th>
+              <th>{{ i18n.t('cust.thStatus') }}</th>
+              <th>{{ i18n.t('cust.thPolicy') }}</th>
+              <th>{{ i18n.t('cust.thLimit') }}</th>
+              <th>{{ i18n.t('cust.thExposure') }}</th>
+              <th>{{ i18n.t('cust.thAvail') }}</th>
+              <th>{{ i18n.t('cust.thPay') }}</th>
+              <th>{{ i18n.t('cust.thHold') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of customerRows(); track row.customer.id) {
+              <tr>
+                <td>
+                  <div><strong>{{ row.customer.name }}</strong></div>
+                  <div class="mono muted">{{ row.customer.id }} · {{ row.customer.type }} · Net {{ row.customer.paymentTermsDays }}d</div>
+                </td>
+                <td>
+                  <span [class]="row.customer.status === 'ON_HOLD' ? 'badge badge-danger' : 'badge badge-success'">
+                    {{ i18n.codeLabel(row.customer.status) }}
+                  </span>
+                </td>
+                <td>
+                  <div>{{ i18n.t('cust.minShelf') }} <strong>{{ row.customer.minimumRemainingShelfLifeDays }}d</strong></div>
+                  <div class="muted" style="font-size: 12px">
+                    {{ i18n.t('cust.stacking') }}
+                    <strong>{{ row.customer.allowContractPromotionStacking ? i18n.t('cust.allowed') : i18n.t('cust.disabled') }}</strong>
+                  </div>
+                </td>
+                <td class="mono">{{ row.exposure.creditLimit | number: '1.0-0' }} EGP</td>
+                <td>
+                  <div>
+                    <strong [class.text-danger]="row.exposure.overLimit">
+                      {{ row.exposure.totalExposure | number: '1.0-2' }} EGP
+                    </strong>
+                    <span class="muted">({{ row.exposure.utilizationPercent }}%)</span>
+                  </div>
+                  <div class="muted" style="font-size: 11px">
+                    {{ i18n.t('orders.outstanding') }} {{ row.exposure.outstandingBalance | number: '1.0-0' }} +
+                    {{ i18n.t('orders.reservations') }} {{ row.exposure.activeReservations | number: '1.0-0' }}
+                  </div>
+                </td>
+                <td class="mono">
+                  <strong [class.text-danger]="row.exposure.availableCredit < 0">
+                    {{ row.exposure.availableCredit | number: '1.0-2' }} EGP
                   </strong>
-                  <span class="muted">({{ row.exposure.utilizationPercent }}%)</span>
-                </div>
-                <div class="muted" style="font-size: 11px">
-                  Outst: {{ row.exposure.outstandingBalance | number: '1.0-0' }} + Resv:
-                  {{ row.exposure.activeReservations | number: '1.0-0' }}
-                </div>
-              </td>
-              <td class="mono">
-                <strong [class.text-danger]="row.exposure.availableCredit < 0">
-                  {{ row.exposure.availableCredit | number: '1.0-2' }} EGP
-                </strong>
-              </td>
-              <td>
-                <div class="inline-row">
-                  <input
-                    type="number"
-                    class="input amt-input"
-                    min="1"
-                    [ngModel]="getPaymentAmount(row.customer.id)"
-                    (ngModelChange)="setPaymentAmount(row.customer.id, $event)"
-                  />
+                </td>
+                <td>
+                  <div class="inline-row">
+                    <input
+                      type="number"
+                      class="input amt-input"
+                      min="1"
+                      [ngModel]="getPaymentAmount(row.customer.id)"
+                      (ngModelChange)="setPaymentAmount(row.customer.id, $event)"
+                    />
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      (click)="onRecordPayment(row.customer)"
+                      [disabled]="store.mutating() || row.customer.outstandingBalance === 0"
+                    >
+                      {{ i18n.t('cust.payBtn') }}
+                    </button>
+                  </div>
+                </td>
+                <td>
                   <button
                     type="button"
                     class="btn btn-sm"
-                    (click)="onRecordPayment(row.customer)"
-                    [disabled]="store.mutating() || row.customer.outstandingBalance === 0"
+                    [class.btn-primary]="row.customer.status === 'ON_HOLD'"
+                    [class.btn-danger]="row.customer.status === 'ACTIVE'"
+                    (click)="onToggleHold(row.customer)"
+                    [disabled]="store.mutating()"
                   >
-                    Pay
+                    {{ row.customer.status === 'ON_HOLD' ? i18n.t('cust.releaseHold') : i18n.t('cust.placeHold') }}
                   </button>
-                </div>
-              </td>
-              <td>
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  [class.btn-primary]="row.customer.status === 'ON_HOLD'"
-                  [class.btn-danger]="row.customer.status === 'ACTIVE'"
-                  (click)="onToggleHold(row.customer)"
-                  [disabled]="store.mutating()"
-                >
-                  {{ row.customer.status === 'ON_HOLD' ? 'Release Hold' : 'Place Hold' }}
-                </button>
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="two-col">
-    <div class="card section-card">
-      <h3>Contract Pricing Agreements</h3>
-      <table class="table">
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Customer</th>
-            <th>Product</th>
-            <th>Contract Price</th>
-            <th>Validity</th>
-            <th>Priority / Stack</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (agr of store.catalog()?.pricingAgreements ?? []; track agr.id) {
-            <tr>
-              <td class="mono">{{ agr.id }}</td>
-              <td>{{ store.customerMap().get(agr.customerId)?.name ?? agr.customerId }}</td>
-              <td>{{ store.productMap().get(agr.productId)?.name ?? agr.productId }}</td>
-              <td class="mono"><strong>{{ agr.unitPrice }} EGP</strong></td>
-              <td class="mono">{{ agr.validFrom }} &rarr; {{ agr.validTo }}</td>
-              <td>
-                P{{ agr.priority }} ·
-                <span [class]="agr.allowPromotionStacking ? 'badge badge-success' : 'badge badge-neutral'">
-                  {{ agr.allowPromotionStacking ? 'Stackable' : 'No Stack' }}
-                </span>
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
-
-      <h3 style="margin-top: 18px">Promotions</h3>
-      <table class="table">
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Product</th>
-            <th>Discount</th>
-            <th>Validity</th>
-            <th>Active</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (p of store.catalog()?.promotions ?? []; track p.id) {
-            <tr>
-              <td class="mono">{{ p.id }}</td>
-              <td>{{ store.productMap().get(p.productId)?.name ?? p.productId }}</td>
-              <td class="mono"><strong>{{ p.discountPercent }}%</strong></td>
-              <td class="mono">{{ p.validFrom }} &rarr; {{ p.validTo }}</td>
-              <td><span class="badge badge-success">{{ p.active ? 'ACTIVE' : 'INACTIVE' }}</span></td>
-            </tr>
-          }
-        </tbody>
-      </table>
-    </div>
-
-    <div class="card section-card">
-      <h3>Pricing Precedence &amp; Stacking Simulator</h3>
-      <p class="muted">
-        Verify how contract priority, date validity, active promotions, and dual opt-in stacking resolve the authoritative unit price.
-      </p>
-
-      <div class="sim-form">
-        <label>
-          <span>Customer</span>
-          <select class="select" [ngModel]="simCustomerId()" (ngModelChange)="simCustomerId.set($event)">
-            @for (c of store.customers(); track c.id) {
-              <option [value]="c.id">{{ c.name }} (Stacking: {{ c.allowContractPromotionStacking ? 'Yes' : 'No' }})</option>
+                </td>
+              </tr>
             }
-          </select>
-        </label>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
 
-        <label>
-          <span>Product</span>
-          <select class="select" [ngModel]="simProductId()" (ngModelChange)="simProductId.set($event)">
-            @for (p of store.catalog()?.products ?? []; track p.id) {
-              <option [value]="p.id">{{ p.name }} (Base {{ p.basePrice }} EGP/{{ p.unit }})</option>
+  @if (activeTab() === 'pricing') {
+    <section class="two-col">
+      <div class="card section-card">
+        <h3>{{ i18n.t('cust.agreementsTitle') }}</h3>
+        <table class="table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>{{ i18n.t('cust.thCustomer') }}</th>
+              <th>{{ i18n.t('cust.simProduct') }}</th>
+              <th>EGP</th>
+              <th>Validity</th>
+              <th>Priority / Stack</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (agr of store.catalog()?.pricingAgreements ?? []; track agr.id) {
+              <tr>
+                <td class="mono">{{ agr.id }}</td>
+                <td>{{ store.customerMap().get(agr.customerId)?.name ?? agr.customerId }}</td>
+                <td>{{ store.productMap().get(agr.productId)?.name ?? agr.productId }}</td>
+                <td class="mono"><strong>{{ agr.unitPrice }} EGP</strong></td>
+                <td class="mono">{{ agr.validFrom }} &rarr; {{ agr.validTo }}</td>
+                <td>
+                  P{{ agr.priority }} ·
+                  <span [class]="agr.allowPromotionStacking ? 'badge badge-success' : 'badge badge-neutral'">
+                    {{ agr.allowPromotionStacking ? i18n.t('cust.stackable') : i18n.t('cust.noStack') }}
+                  </span>
+                </td>
+              </tr>
             }
-          </select>
-        </label>
+          </tbody>
+        </table>
 
-        <label>
-          <span>Pricing Date</span>
-          <input type="date" class="input" [ngModel]="simDate()" (ngModelChange)="simDate.set($event)" />
-        </label>
+        <h3 style="margin-top: 18px">{{ i18n.t('cust.promotionsTitle') }}</h3>
+        <table class="table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>{{ i18n.t('cust.simProduct') }}</th>
+              <th>%</th>
+              <th>Validity</th>
+              <th>{{ i18n.t('cust.thStatus') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (p of store.catalog()?.promotions ?? []; track p.id) {
+              <tr>
+                <td class="mono">{{ p.id }}</td>
+                <td>{{ store.productMap().get(p.productId)?.name ?? p.productId }}</td>
+                <td class="mono"><strong>{{ p.discountPercent }}%</strong></td>
+                <td class="mono">{{ p.validFrom }} &rarr; {{ p.validTo }}</td>
+                <td><span class="badge badge-success">{{ p.active ? i18n.t('cust.active') : i18n.t('cust.inactive') }}</span></td>
+              </tr>
+            }
+          </tbody>
+        </table>
       </div>
 
-      @if (simulatedPrice(); as sp) {
-        <div class="price-result">
-          <div class="price-main">
-            <span class="muted">Resolved Unit Price</span>
-            <strong>{{ sp.unitPrice }} EGP</strong>
-            <span class="badge badge-info">{{ sp.source }}</span>
-          </div>
-          <ul class="price-trace">
-            <li>Catalog Base Price: <span class="mono">{{ sp.basePrice }} EGP</span></li>
-            <li>
-              Contract Agreement:
-              @if (sp.appliedAgreement; as agr) {
-                <span class="mono">{{ agr.id }} ({{ agr.unitPrice }} EGP, allowStack={{ agr.allowPromotionStacking }})</span>
-              } @else {
-                <span class="muted">None active on {{ simDate() }}</span>
+      <div class="card section-card">
+        <h3>{{ i18n.t('cust.simTitle') }}</h3>
+        <p class="muted">{{ i18n.t('cust.simDesc') }}</p>
+
+        <div class="sim-form">
+          <label>
+            <span>{{ i18n.t('newOrd.customer') }}</span>
+            <select class="select" [ngModel]="simCustomerId()" (ngModelChange)="simCustomerId.set($event)">
+              @for (c of store.customers(); track c.id) {
+                <option [value]="c.id">
+                  {{ c.name }} ({{ i18n.t('cust.stacking') }} {{ c.allowContractPromotionStacking ? i18n.t('cust.allowed') : i18n.t('cust.disabled') }})
+                </option>
               }
-            </li>
-            <li>
-              Promotion:
-              @if (sp.appliedPromotion; as pr) {
-                <span class="mono">{{ pr.id }} (-{{ pr.discountPercent }}%)</span>
-              } @else if (sp.ignoredPromotionReason) {
-                <span class="badge badge-warning">Ignored: {{ sp.ignoredPromotionReason }}</span>
-              } @else {
-                <span class="muted">None active on {{ simDate() }}</span>
+            </select>
+          </label>
+
+          <label>
+            <span>{{ i18n.t('cust.simProduct') }}</span>
+            <select class="select" [ngModel]="simProductId()" (ngModelChange)="simProductId.set($event)">
+              @for (p of store.catalog()?.products ?? []; track p.id) {
+                <option [value]="p.id">{{ p.name }} ({{ p.basePrice }} EGP/{{ p.unit }})</option>
               }
-            </li>
-            <li>Savings vs Base: <span class="mono">{{ sp.savingsPerUnit }} EGP / unit</span></li>
-          </ul>
+            </select>
+          </label>
+
+          <label>
+            <span>{{ i18n.t('cust.simDate') }}</span>
+            <input type="date" class="input" [ngModel]="simDate()" (ngModelChange)="simDate.set($event)" />
+          </label>
         </div>
-      }
-    </div>
-  </section>
+
+        @if (simulatedPrice(); as sp) {
+          <div class="price-result">
+            <div class="price-main">
+              <span class="muted">{{ i18n.t('cust.resolvedPrice') }}</span>
+              <strong>{{ sp.unitPrice }} EGP</strong>
+              <span class="badge badge-info">{{ i18n.codeLabel(sp.source) }}</span>
+            </div>
+            <ul class="price-trace">
+              <li>{{ i18n.t('cust.basePrice') }} <span class="mono">{{ sp.basePrice }} EGP</span></li>
+              <li>
+                {{ i18n.t('cust.contractAgr') }}
+                @if (sp.appliedAgreement; as agr) {
+                  <span class="mono">{{ agr.id }} ({{ agr.unitPrice }} EGP, allowStack={{ agr.allowPromotionStacking }})</span>
+                } @else {
+                  <span class="muted">{{ i18n.t('cust.noneOnDate') }}</span>
+                }
+              </li>
+              <li>
+                {{ i18n.t('cust.promotion') }}
+                @if (sp.appliedPromotion; as pr) {
+                  <span class="mono">{{ pr.id }} (-{{ pr.discountPercent }}%)</span>
+                } @else if (sp.ignoredPromotionReason) {
+                  <span class="badge badge-warning">{{ sp.ignoredPromotionReason }}</span>
+                } @else {
+                  <span class="muted">{{ i18n.t('cust.noneOnDate') }}</span>
+                }
+              </li>
+              <li>{{ i18n.t('cust.savings') }} <span class="mono">{{ sp.savingsPerUnit }} EGP</span></li>
+            </ul>
+          </div>
+        }
+      </div>
+    </section>
+  }
 </div>
