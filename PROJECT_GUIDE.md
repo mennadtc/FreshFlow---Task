@@ -19,12 +19,16 @@ src/app/
 │   ├── api/
 │   │   ├── fresh-flow-api.ts        # Abstract DI contract (swappable with real HttpClient later)
 │   │   └── mock-api.service.ts      # Single authoritative in-memory server with latency, version locks, idempotency
-│   └── state/
-│       └── fresh-flow.store.ts      # Angular Signals root store, KPI derivations, stale-response guard, conflict modal
-└── features/
-    ├── orders/                      # Master-detail Orders workspace, FEFO allocation, substitutions, partial dispatch
-    ├── inventory/                   # Batch expiry triage, eligible-order matching, HOLD/QUARANTINE, concurrency sim
-    └── customers/                   # Customer credit exposure, hold/payment controls, contract & promo simulator
+│   ├── state/
+│   │   └── fresh-flow.store.ts      # Angular Signals root store, KPI derivations, stale-response guard, conflict modal
+│   └── i18n/
+│       └── i18n.service.ts          # Bilingual EN (LTR) / AR (RTL) translation & status labels
+└── features/                        # Lazy-loaded routes via loadComponent
+    ├── overview/                    # Operations Overview dashboard (/overview) linking directly to records
+    ├── orders/                      # Orders directory (/orders) + tabbed Order Detail workspace (/orders/:id)
+    ├── inventory/                   # Batch expiry triage, eligible-order matching, HOLD/QUARANTINE (/inventory)
+    ├── fulfillment/                 # Cross-order dispatch queue, shipment history & substitutions (/fulfillment)
+    └── customers/                   # Two-tab Credit & Accounts + Agreements & Price Simulator (/customers)
 ```
 
 ### Key Data Flow Rule
@@ -49,13 +53,9 @@ npm run build    # Verify production + SSR build
 
 ## 3. How to Use Each Area of the Application
 
-### Top Bar, KPI Alert Strip & Simulation Tools (`app.html`)
-- **Language Toggle (`العربية` / `English`):** Switches the entire interface between English (LTR) and Arabic (RTL) instantly via `I18nService` (`src/app/core/i18n/i18n.service.ts`), translating navigation, KPI cards, statuses, eligibility reasons, tables, and modals.
-- **Clickable KPI Strip:** Click any operational chip to jump directly to the filtered records:
-  - **Pending Review** -> opens `/orders?status=PENDING_REVIEW`.
-  - **Pending Substitutions** -> opens `/orders?orderId=ORD-1003` (`SUB-001`).
-  - **At-Risk Stock (<=4d)** -> opens `/inventory?urgency=CRITICAL`.
-  - **Credit & Hold Alerts** -> opens `/customers?filter=RISK`.
+### Top Bar & Simulation Tools (`app.html`)
+- **Language Toggle (`العربية` / `English`):** Switches the entire interface between English (`LTR`) and Arabic (`RTL`) instantly via `I18nService` (`src/app/core/i18n/i18n.service.ts`), translating navigation, KPI cards, statuses, eligibility reasons, tables, and modals.
+- **Navigation Bar:** Five lazy-loaded tabs (`Overview`, `Orders`, `Inventory & Expiry`, `Fulfillment & Subs`, `Customers & Pricing`) with live alert count pills.
 - **Last Synced / Refresh / Auto-Sync:** Shows last sync time, lets you manually reload authoritative server state, or toggle 10-second polling (`Auto-Sync`).
 - **Simulation Tools Drawer:**
   - **Shelf-Life Basis:** Switch between `ALLOCATION_DATE` (measured from `2026-12-01`) and `DELIVERY_DATE` (stricter, measured on each order's requested delivery date).
@@ -64,28 +64,29 @@ npm run build    # Verify production + SSR build
   - **Fail Next Write (Network):** Forces the very next write to fail with `NETWORK` (changing nothing) so you can click **Retry Same Operation** and prove idempotency.
   - **Reset Seed Data:** Restores the exact initial dataset at any time.
 
-### Screen 1: Orders & Allocation (`/orders`)
-- **Left Sidebar:** Search by Order ID or Customer Name, filter by Order Status, or click **+ New Order** (Reactive Form) to create an order with live price resolution, eligible inventory checks, and credit limit gating.
-- **Right Inspector:**
-  - **Header & Credit Bar:** Shows order version (`v#`), status, customer hold status, delivery date, min shelf life requirement, and live credit exposure bar (`Outstanding + Reservations / Limit`).
-  - **Line Items & FEFO Batch Picker:**
-    - Displays `Requested`, `Fulfilled`, `Session Allocated`, `Remaining to Allocate`, and `Snapshot Price`.
-    - Flags any historical snapshot mismatch (e.g., `ORD-1014` `OI-14-2` where `PROMO-003` wasn't applied when the seed order was created) without rewriting the stored snapshot.
-    - Shows total **Eligible Stock** vs **Physical Stock**, a live **FEFO Split Preview**, and **Auto-Allocate (FEFO)** to allocate across multiple eligible batches automatically.
-    - In the batch table, ineligible batches display exact reasons (`EXPIRES_BEFORE_DELIVERY`, `SHELF_LIFE_TOO_SHORT`, `BATCH_NOT_AVAILABLE`, `NO_AVAILABLE_QTY`). You can also allocate/release manually.
-  - **Substitution Requests:** Propose a substitution (recommended `substitutableWith` products listed first, with live customer price resolution) and **Approve** or **Reject** `PENDING_CUSTOMER_APPROVAL` requests while preserving original product, quantity, and price audit data.
-  - **Fulfillment & Partial Shipments:** Enter full or partial dispatch quantities for allocated lines and click **Dispatch Shipment**. Shipments accumulate (`FUL-100`, `#1`, `#2`, ...), deduct physical batch stock, update `fulfilledQty`, and move `creditReservation` to `outstandingBalance`.
+### Screen 1: Operations Overview (`/overview`)
+- Displays clickable KPI tiles (`Pending Review`, `At-Risk Stock`, `Pending Substitutions`, `Ready to Dispatch`, `Credit & Hold Alerts`) and 4 operational alert panels linking directly to the corresponding filtered screen or `/orders/:id`.
 
-### Screen 2: Inventory & Expiry (`/inventory`)
+### Screen 2: Orders Directory (`/orders`) & Order Detail (`/orders/:id`)
+- **Orders List (`/orders`):** Search by Order ID or Customer Name, filter by Order Status (async stale-response guarded via `ordersQuerySeq`), inspect alert flags, create orders via **+ New Order** (Reactive Form with live price & eligibility preview), or click **Open & Allocate** to open `/orders/:id`.
+- **Order Detail (`/orders/:id`):** Shows order version (`v#`), customer hold status, delivery date, min shelf life requirement, and live credit exposure bar (`Outstanding + Reservations / Limit`), split into **3 focused tabs**:
+  - **Tab 1 — Items & FEFO Allocation:** Displays `Requested`, `Fulfilled`, `Session Allocated`, `Remaining to Allocate`, `Snapshot Price`, historical pricing mismatch alerts (e.g., `ORD-1014`), **Eligible vs Physical Stock**, **FEFO Split Preview**, **Auto-Allocate (FEFO)**, manual batch allocation/release with exact ineligibility reasons, and **Propose Substitution**.
+  - **Tab 2 — Fulfillment & Dispatch:** Enter partial or full dispatch quantities for allocated lines and click **Dispatch Shipment** (`FUL-xxx`), reducing physical batch stock and transferring `creditReservation` to `outstandingBalance`.
+  - **Tab 3 — Substitutions:** Review and **Approve** or **Reject** `PENDING_CUSTOMER_APPROVAL` requests while preserving original product, quantity, and price audit fields.
+
+### Screen 3: Inventory & Expiry (`/inventory`)
 - Lists all 60 batches sorted earliest-expiry first with `EXPIRED`, `CRITICAL` (0–2d), `URGENT` (3–4d), `WARNING` (5–7d), and `HEALTHY` (>7d) badges and EGP value at risk.
-- **Eligible Open Orders column:** Clickable order badges showing which open orders can still legally receive each near-expiry batch under their shelf-life rules.
+- **Eligible Open Orders column:** Clickable order badges linking straight to `/orders/:id` for near-expiry batches.
 - **Status dropdown (`AVAILABLE` / `HOLD` / `QUARANTINE`):** Put compromised batches on hold/quarantine (with version checking) to block allocations immediately.
 - **Sim -10 button:** Simulate another operator consuming 10 units on any batch on the server.
 
-### Screen 3: Customers & Pricing (`/customers`)
-- View all 8 customers, their `ACTIVE` / `ON_HOLD` status, minimum shelf life, contract+promo stacking allowance, and credit utilization breakdown (`Outstanding + Reserved vs Limit`).
-- **Record Payment** or **Place Hold / Release Hold** to test credit recovery and hold enforcement live.
-- **Contract Agreements & Promotions + Interactive Pricing Simulator:** Select any Customer + Product + Date to inspect the exact pricing trace (`BASE`, `CONTRACT`, `PROMOTION`, or `CONTRACT_PLUS_PROMO` and why a promotion was ignored if stacking is disabled).
+### Screen 4: Fulfillment & Substitutions Center (`/fulfillment`)
+- Three cross-order tabs: **Ready to Dispatch** (links to `/orders/:id?tab=fulfillment`), **Shipment History** (all `FUL-xxx` records), and **Substitution Requests** (direct `Approve` / `Reject` actions across all orders).
+
+### Screen 5: Customers & Pricing (`/customers`)
+- Split into **2 clean tabs**:
+  - **Credit & Accounts:** View all 8 customers, status, min shelf life, stacking policy, and credit exposure (`Outstanding + Reserved vs Limit`), **Record Payment**, or **Place Hold / Release Hold**.
+  - **Agreements & Price Simulator:** Inspect active contracts & promotions and test any Customer + Product + Date in the **Pricing Precedence & Stacking Simulator**.
 
 ---
 

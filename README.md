@@ -26,10 +26,13 @@ FreshFlow is a wholesale fresh-food distribution console built with Angular 21 (
 - `src/app/core/domain/pricing.ts` — Contract/promotion precedence, dual-opt-in stacking, and historical price audit.
 - `src/app/core/domain/credit.ts` — Credit exposure calculation and `ACCOUNT_ON_HOLD` / `CREDIT_BLOCK` validation.
 - `src/app/core/api/fresh-flow-api.ts` & `mock-api.service.ts` — Abstract API token and deep-cloned, idempotent, optimistic-locking mock server using `src/app/core/data/seed-data.json`.
-- `src/app/core/state/fresh-flow.store.ts` — Signal-based root store managing snapshots, KPIs, conflict modals, and idempotent retries.
-- `src/app/features/orders/` — Orders master-detail workspace, FEFO auto/manual allocation, substitution workflow, fulfillment dispatch, and New Order modal.
-- `src/app/features/inventory/` — Expiry urgency dashboard, eligible-order matching, batch `HOLD`/`QUARANTINE` controls, and concurrency simulator.
-- `src/app/features/customers/` — Customer credit exposure, hold/payment controls, contract agreements, promotions, and interactive pricing simulator.
+- `src/app/core/state/fresh-flow.store.ts` — Signal-based root store managing snapshots, KPIs, stale-response sequence guards, conflict modals, and idempotent retries.
+- `src/app/core/i18n/i18n.service.ts` — Bilingual English (`LTR`) / Arabic (`RTL`) translation service.
+- `src/app/features/overview/` — Operations overview dashboard (`/overview`) with clickable alert cards linking to source records.
+- `src/app/features/orders/` — Orders directory (`/orders`), Reactive New Order modal, and tabbed Order Detail workspace (`/orders/:id` with Allocation, Fulfillment, and Substitutions tabs).
+- `src/app/features/inventory/` — Expiry urgency dashboard (`/inventory`), eligible-order matching, batch `HOLD`/`QUARANTINE` controls, and concurrency simulator.
+- `src/app/features/fulfillment/` — Cross-order dispatch queue, shipment history, and substitution approval center (`/fulfillment`).
+- `src/app/features/customers/` — Two-tab Customers & Pricing workspace (`/customers`): Credit & Accounts | Agreements & Price Simulator.
 
 ---
 
@@ -83,3 +86,5 @@ npm run build   # Production + SSR build verification
 
 - [DECISIONS.md](./DECISIONS.md) — Architectural & domain decisions, alternatives considered, and trade-offs.
 - [AI_USAGE.md](./AI_USAGE.md) — AI tooling usage, accepted/rejected suggestions, and wrong-output fixes.
+- [KNOWN_LIMITATIONS.md](./KNOWN_LIMITATIONS.md) — Detailed list of known technical, data, and operational limitations.
+- [PROJECT_GUIDE.md](./PROJECT_GUIDE.md) & [PROJECT_GUIDE_AR.md](./PROJECT_GUIDE_AR.md) — Walkthrough and specification compliance guide (EN / AR).
