@@ -115,7 +115,7 @@
           {{ store.simulation()?.failNextWriteArmed ? i18n.t('sim.failArmed') : i18n.t('sim.failArm') }}
         </button>
 
-        <button type="button" class="btn btn-sm btn-danger" (click)="store.resetDataset()" [disabled]="store.mutating()">
+        <button type="button" class="btn btn-sm btn-danger" (click)="store.requestResetDataset()" [disabled]="store.mutating()">
           {{ i18n.t('sim.reset') }}
         </button>
       </div>
@@ -123,17 +123,72 @@
   }
 
   @if (store.banner(); as b) {
-    <div class="banner" [class]="'banner banner-' + b.type" role="status">
-      <div class="banner-text">
-        <span>{{ b.message }}</span>
-      </div>
-      <div class="banner-actions">
-        @if (b.retryAction) {
-          <button type="button" class="btn btn-sm btn-primary" (click)="b.retryAction()" [disabled]="store.mutating()">
-            {{ b.retryLabel || i18n.t('common.retry') }}
+    <div class="modal-backdrop" (click)="store.dismissBanner()">
+      <div
+        class="modal-panel popup-modal"
+        [class]="'modal-panel popup-modal popup-' + b.type"
+        role="alertdialog"
+        aria-modal="true"
+        (click)="$event.stopPropagation()"
+      >
+        <div class="popup-header">
+          <h2 class="popup-title">
+            @switch (b.type) {
+              @case ('success') { {{ i18n.t('popup.successTitle') }} }
+              @case ('error') { {{ i18n.t('popup.errorTitle') }} }
+              @case ('warning') { {{ i18n.t('popup.warningTitle') }} }
+              @default { {{ i18n.t('popup.infoTitle') }} }
+            }
+          </h2>
+          @if (b.code) {
+            <span class="badge badge-neutral mono">{{ i18n.codeLabel(b.code) }}</span>
+          }
+        </div>
+        <p class="popup-body">{{ b.message }}</p>
+        <div class="modal-footer">
+          @if (b.retryAction) {
+            <button type="button" class="btn btn-primary" (click)="b.retryAction()" [disabled]="store.mutating()">
+              {{ b.retryLabel || i18n.t('common.retry') }}
+            </button>
+          }
+          <button
+            type="button"
+            class="btn"
+            [class.btn-primary]="!b.retryAction"
+            (click)="store.dismissBanner()"
+          >
+            {{ i18n.t('common.ok') }}
           </button>
-        }
-        <button type="button" class="btn btn-sm" (click)="store.dismissBanner()">{{ i18n.t('common.dismiss') }}</button>
+        </div>
+      </div>
+    </div>
+  }
+
+  @if (store.confirmDialog(); as dlg) {
+    <div class="modal-backdrop" (click)="store.dismissConfirm()">
+      <div
+        class="modal-panel popup-modal popup-warning"
+        role="alertdialog"
+        aria-modal="true"
+        (click)="$event.stopPropagation()"
+      >
+        <div class="popup-header">
+          <h2 class="popup-title">{{ dlg.title }}</h2>
+        </div>
+        <p class="popup-body">{{ dlg.message }}</p>
+        <div class="modal-footer">
+          <button type="button" class="btn" (click)="store.dismissConfirm()">{{ i18n.t('common.cancel') }}</button>
+          <button
+            type="button"
+            class="btn"
+            [class.btn-danger]="dlg.danger"
+            [class.btn-primary]="!dlg.danger"
+            (click)="store.acceptConfirm()"
+            [disabled]="store.mutating()"
+          >
+            {{ i18n.t('common.confirm') }}
+          </button>
+        </div>
       </div>
     </div>
   }

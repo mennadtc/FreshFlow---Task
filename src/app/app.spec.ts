@@ -50,4 +50,24 @@ describe('App', () => {
     expect(compiled.textContent).toContain('الشحن والاستبدالات');
     expect(compiled.textContent).toContain('العملاء والأسعار');
   });
+
+  it('renders pop-up notification dialog in both English and Arabic', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    await app.store.setShelfLifeBasis('DELIVERY_DATE');
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('.popup-modal')).toBeTruthy();
+    expect(compiled.textContent).toContain('Notice');
+    expect(compiled.textContent).toContain('DELIVERY_DATE');
+
+    app.i18n.setLang('ar');
+    fixture.detectChanges();
+    expect(compiled.textContent).toContain('إشعار النظام');
+    expect(compiled.textContent).toContain('حسناً');
+  });
 });

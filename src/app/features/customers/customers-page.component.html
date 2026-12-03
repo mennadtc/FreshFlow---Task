@@ -52,9 +52,18 @@
                   <div class="mono muted">{{ row.customer.id }} · {{ row.customer.type }} · Net {{ row.customer.paymentTermsDays }}d</div>
                 </td>
                 <td>
-                  <span [class]="row.customer.status === 'ON_HOLD' ? 'badge badge-danger' : 'badge badge-success'">
-                    {{ i18n.codeLabel(row.customer.status) }}
-                  </span>
+                  <div style="display: flex; flex-direction: column; gap: 4px; align-items: flex-start">
+                    <span [class]="row.customer.status === 'ON_HOLD' ? 'badge badge-danger' : 'badge badge-success'">
+                      {{ i18n.codeLabel(row.customer.status) }}
+                    </span>
+                    @if (row.exposure.overLimit) {
+                      <span class="badge badge-danger">{{ i18n.t('cust.healthOverLimit') }}</span>
+                    } @else if (row.exposure.utilizationPercent >= 85) {
+                      <span class="badge badge-warning">{{ i18n.t('cust.healthNearLimit') }}</span>
+                    } @else if (row.customer.status === 'ACTIVE') {
+                      <span class="badge badge-success">{{ i18n.t('cust.healthHealthy') }}</span>
+                    }
+                  </div>
                 </td>
                 <td>
                   <div>{{ i18n.t('cust.minShelf') }} <strong>{{ row.customer.minimumRemainingShelfLifeDays }}d</strong></div>
@@ -75,6 +84,11 @@
                     {{ i18n.t('orders.outstanding') }} {{ row.exposure.outstandingBalance | number: '1.0-0' }} +
                     {{ i18n.t('orders.reservations') }} {{ row.exposure.activeReservations | number: '1.0-0' }}
                   </div>
+                  @if (row.exposure.overLimit) {
+                    <div class="text-danger" style="font-size: 11px; margin-top: 2px">
+                      {{ i18n.t('cust.payMinClear', { amount: excessAmount(row.exposure.availableCredit) }) }}
+                    </div>
+                  }
                 </td>
                 <td class="mono">
                   <strong [class.text-danger]="row.exposure.availableCredit < 0">

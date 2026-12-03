@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import seed from '../data/seed-data.json';
 import { planFefoAllocation } from '../domain/allocation';
-import { validateCreditForAllocation, validateCreditForAmount } from '../domain/credit';
+import { evaluateCreditExposure, validateCreditForAllocation, validateCreditForAmount } from '../domain/credit';
 import { ShelfLifeBasis, availableQty, evaluateBatch } from '../domain/eligibility';
 import { resolveUnitPrice, roundCurrency } from '../domain/pricing';
 import {
@@ -750,6 +750,12 @@ export class MockApiService extends FreshFlowApi {
     if (!customer) return fail('NOT_FOUND', `Customer ${customerId} not found`);
 
     customer.outstandingBalance = roundCurrency(Math.max(0, customer.outstandingBalance - amount));
+    if (customer.status === 'ON_HOLD') {
+      const exposure = evaluateCreditExposure(customer, this.data.orders);
+      if (!exposure.overLimit) {
+        customer.status = 'ACTIVE';
+      }
+    }
     this.operations.set(operationId, clone(customer));
     return ok(clone(customer));
   }

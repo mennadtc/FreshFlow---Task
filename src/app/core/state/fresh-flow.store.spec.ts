@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { FreshFlowApi } from '../api/fresh-flow-api';
 import { MockApiService } from '../api/mock-api.service';
+import { I18nService } from '../i18n/i18n.service';
 import { FreshFlowStore } from './fresh-flow.store';
 
 describe('FreshFlowStore', () => {
@@ -99,5 +100,31 @@ describe('FreshFlowStore', () => {
     await store.loadAll(true);
     expect(store.batches().find((b) => b.id === 'B-002')!.allocatedQty).toBe(35);
     expect(store.batches().find((b) => b.id === 'B-002')!.version).toBe(3);
+  });
+
+  it('localizes pop-up errors, confirmations, and cancel dialogs dynamically in EN and AR', async () => {
+    const i18n = TestBed.inject(I18nService);
+    const ord1005 = store.orders().find((o) => o.id === 'ORD-1005')!; // CUST-005 ON_HOLD
+
+    await store.allocateBatch({
+      orderId: ord1005.id,
+      orderItemId: ord1005.items[0].id,
+      batchId: 'B-004',
+      quantity: 5,
+      expectedBatchVersion: 1,
+    });
+
+    expect(store.banner()?.message).toContain('ACCOUNT_ON_HOLD');
+    i18n.setLang('ar');
+    expect(store.banner()?.message).toContain('حساب العميل موقوف');
+
+    store.requestCancelOrder(ord1005);
+    expect(store.confirmDialog()?.title).toBe('تأكيد الإجراء');
+    expect(store.confirmDialog()?.message).toContain('ORD-1005');
+
+    await store.acceptConfirm();
+    expect(store.confirmDialog()).toBeNull();
+    expect(store.orders().find((o) => o.id === 'ORD-1005')!.status).toBe('CANCELLED');
+    expect(store.banner()?.message).toContain('تم إلغاء الطلب ORD-1005');
   });
 });

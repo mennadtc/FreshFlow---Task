@@ -29,7 +29,7 @@
           <button
             type="button"
             class="btn btn-sm btn-danger"
-            (click)="store.cancelOrder(ord)"
+            (click)="store.requestCancelOrder(ord)"
             [disabled]="store.mutating()"
           >
             {{ i18n.t('orders.cancelOrder') }}

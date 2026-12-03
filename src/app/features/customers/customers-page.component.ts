@@ -69,7 +69,17 @@ export class CustomersPageComponent implements OnInit {
   });
 
   getPaymentAmount(customerId: string): number {
-    return this.paymentAmounts()[customerId] ?? 5000;
+    const existing = this.paymentAmounts()[customerId];
+    if (existing !== undefined) return existing;
+    const row = this.customerRows().find((r) => r.customer.id === customerId);
+    if (row?.exposure.overLimit) {
+      return Math.ceil(Math.abs(row.exposure.availableCredit));
+    }
+    return 5000;
+  }
+
+  excessAmount(availableCredit: number): number {
+    return Math.ceil(Math.max(0, -availableCredit));
   }
 
   setPaymentAmount(customerId: string, val: number): void {

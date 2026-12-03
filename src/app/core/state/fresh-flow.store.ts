@@ -16,6 +16,7 @@ import { MockApiService } from '../api/mock-api.service';
 import { classifyBatchExpiry, planFefoAllocation } from '../domain/allocation';
 import { evaluateCreditExposure } from '../domain/credit';
 import { EligibilityContext, ShelfLifeBasis } from '../domain/eligibility';
+import { I18nService } from '../i18n/i18n.service';
 import {
   Allocation,
   BatchStatus,
@@ -33,19 +34,26 @@ import {
 
 export interface NotificationBanner {
   type: 'success' | 'error' | 'warning' | 'info';
-  message: string;
+  readonly message: string;
   code?: ApiErrorCode;
-  retryLabel?: string;
+  readonly retryLabel?: string;
   retryAction?: () => Promise<void>;
 }
 
 export interface ConflictPrompt {
-  title: string;
-  message: string;
+  readonly title: string;
+  readonly message: string;
   currentBatch?: InventoryBatch;
   currentOrder?: Order;
-  retryLabel: string;
+  readonly retryLabel: string;
   retryAction: () => Promise<void>;
+}
+
+export interface ConfirmPrompt {
+  readonly title: string;
+  readonly message: string;
+  danger?: boolean;
+  onConfirm: () => Promise<void>;
 }
 
 const newOpId = (): string =>
@@ -57,6 +65,7 @@ const newOpId = (): string =>
 export class FreshFlowStore {
   private readonly api = inject(FreshFlowApi);
   private readonly mockApi = inject(MockApiService, { optional: true });
+  private readonly i18n = inject(I18nService);
 
   readonly catalog = signal<ReferenceCatalog | null>(null);
   readonly orders = signal<Order[]>([]);
@@ -74,6 +83,7 @@ export class FreshFlowStore {
   readonly autoSyncEnabled = signal(false);
   readonly banner = signal<NotificationBanner | null>(null);
   readonly conflict = signal<ConflictPrompt | null>(null);
+  readonly confirmDialog = signal<ConfirmPrompt | null>(null);
   private ordersQuerySeq = 0;
 
   readonly referenceDate = computed(() => this.catalog()?.meta.asOf.slice(0, 10) ?? '2026-12-01');
@@ -190,6 +200,49 @@ export class FreshFlowStore {
     this.conflict.set(null);
   }
 
+  dismissConfirm(): void {
+    this.confirmDialog.set(null);
+  }
+
+  async acceptConfirm(): Promise<void> {
+    const dlg = this.confirmDialog();
+    if (!dlg) return;
+    this.confirmDialog.set(null);
+    await dlg.onConfirm();
+  }
+
+  requestCancelOrder(order: Order): void {
+    const i18n = this.i18n;
+    this.confirmDialog.set({
+      get title() {
+        return i18n.t('popup.confirmTitle');
+      },
+      get message() {
+        return i18n.t('confirm.cancelOrderMsg', { orderId: order.id });
+      },
+      danger: true,
+      onConfirm: async () => {
+        await this.cancelOrder(order);
+      },
+    });
+  }
+
+  requestResetDataset(): void {
+    const i18n = this.i18n;
+    this.confirmDialog.set({
+      get title() {
+        return i18n.t('popup.confirmTitle');
+      },
+      get message() {
+        return i18n.t('confirm.resetMsg');
+      },
+      danger: true,
+      onConfirm: async () => {
+        await this.resetDataset();
+      },
+    });
+  }
+
   eligibilityContextFor(deliveryDate: string): EligibilityContext {
     return {
       deliveryDate,
@@ -206,7 +259,7 @@ export class FreshFlowStore {
   ): Promise<ApiResult<Order>> {
     return this.runMutation(
       () => this.api.createOrder({ ...input, operationId }),
-      (order) => `Order ${order.id} created (${order.creditReservation} EGP reserved).`,
+      (order) => () => this.i18n.t('msg.orderCreated', { id: order.id, amount: order.creditReservation }),
       () => this.createOrder(input, operationId),
     );
   }
@@ -214,7 +267,7 @@ export class FreshFlowStore {
   async cancelOrder(order: Order, operationId = newOpId()): Promise<ApiResult<Order>> {
     return this.runMutation(
       () => this.api.cancelOrder({ orderId: order.id, expectedOrderVersion: order.version, operationId }),
-      (o) => `Order ${o.id} cancelled and allocations released.`,
+      (o) => () => this.i18n.t('msg.orderCancelled', { id: o.id }),
       () => this.cancelOrder(order, operationId),
     );
   }
@@ -225,24 +278,43 @@ export class FreshFlowStore {
   ): Promise<ApiResult<AllocationResult>> {
     return this.runMutation(
       () => this.api.allocate({ ...cmd, operationId }),
-      (res) => `Allocated ${res.allocatedQuantity} units from ${res.batchId} (now v${res.newBatchVersion}).`,
+      (res) => () =>
+        this.i18n.t('msg.allocated', {
+          qty: res.allocatedQuantity,
+          batchId: res.batchId,
+          version: res.newBatchVersion,
+        }),
       () => this.allocateBatch(cmd, operationId),
       (err) => {
         if (err.code === 'VERSION_CONFLICT') {
           const details = err.details as { currentBatch?: InventoryBatch } | undefined;
           const freshBatch = details?.currentBatch;
           if (freshBatch) {
+            const i18n = this.i18n;
+            const avail = Math.max(0, freshBatch.receivedQty - freshBatch.allocatedQty);
+            this.banner.set(null);
             this.conflict.set({
-              title: `Version Conflict on Batch ${freshBatch.id}`,
-              message: `${err.message} Server is now at v${freshBatch.version} (${Math.max(0, freshBatch.receivedQty - freshBatch.allocatedQty)} available).`,
+              get title() {
+                return i18n.t('conflict.titleBatch', { batchId: freshBatch.id });
+              },
+              get message() {
+                return i18n.t('conflict.msgBatch', {
+                  detail: i18n.formatApiError(err),
+                  version: freshBatch.version,
+                  available: avail,
+                });
+              },
               currentBatch: freshBatch,
-              retryLabel: `Retry with v${freshBatch.version}`,
+              get retryLabel() {
+                return i18n.t('conflict.retryBatch', { version: freshBatch.version });
+              },
               retryAction: async () => {
                 this.conflict.set(null);
-                const avail = Math.max(0, freshBatch.receivedQty - freshBatch.allocatedQty);
                 const retryQty = Math.min(cmd.quantity, avail);
                 if (retryQty <= 0) {
-                  this.banner.set({ type: 'warning', message: `Batch ${freshBatch.id} now has 0 units available.` });
+                  this.showPopup('warning', () =>
+                    this.i18n.t('msg.conflictZeroAvail', { batchId: freshBatch.id }),
+                  );
                   return;
                 }
                 await this.allocateBatch({ ...cmd, quantity: retryQty, expectedBatchVersion: freshBatch.version });
@@ -271,10 +343,8 @@ export class FreshFlowStore {
     });
 
     if (plan.steps.length === 0) {
-      this.banner.set({
-        type: 'warning',
-        message: `No eligible batches available for ${this.productMap().get(item.productId)?.name ?? item.productId}.`,
-      });
+      const prodName = this.productMap().get(item.productId)?.name ?? item.productId;
+      this.showPopup('warning', () => this.i18n.t('msg.noEligibleBatches', { product: prodName }));
       return;
     }
 
@@ -289,21 +359,25 @@ export class FreshFlowStore {
       });
       if (!res.ok) {
         if (allocatedTotal > 0) {
-          this.banner.set({
-            type: 'warning',
-            code: res.error.code,
-            message: `Auto-allocated ${allocatedTotal} units before stopping on ${step.batchId}: ${res.error.message}`,
-          });
+          this.showPopup(
+            'warning',
+            () =>
+              this.i18n.t('msg.autoAllocPartial', {
+                qty: allocatedTotal,
+                batchId: step.batchId,
+                reason: this.i18n.formatApiError(res.error),
+              }),
+            res.error.code,
+          );
         }
         return;
       }
       allocatedTotal += step.quantity;
     }
 
-    this.banner.set({
-      type: 'success',
-      message: `FEFO auto-allocated ${allocatedTotal} units across ${plan.steps.length} batch(es).`,
-    });
+    this.showPopup('success', () =>
+      this.i18n.t('msg.autoAllocated', { qty: allocatedTotal, count: plan.steps.length }),
+    );
   }
 
   async releaseAllocation(
@@ -316,7 +390,8 @@ export class FreshFlowStore {
   ): Promise<ApiResult<AllocationResult>> {
     return this.runMutation(
       () => this.api.releaseAllocation({ orderId, orderItemId, batchId, quantity, expectedBatchVersion, operationId }),
-      (res) => `Released ${Math.abs(res.allocatedQuantity)} units back to ${res.batchId}.`,
+      (res) => () =>
+        this.i18n.t('msg.released', { qty: Math.abs(res.allocatedQuantity), batchId: res.batchId }),
       () => this.releaseAllocation(orderId, orderItemId, batchId, quantity, expectedBatchVersion, operationId),
     );
   }
@@ -328,7 +403,12 @@ export class FreshFlowStore {
   ): Promise<ApiResult<Fulfillment>> {
     return this.runMutation(
       () => this.api.dispatchFulfillment({ orderId: order.id, expectedOrderVersion: order.version, items, operationId }),
-      (ful) => `Dispatched shipment #${ful.shipmentNo} (${ful.id}) for ${order.id}.`,
+      (ful) => () =>
+        this.i18n.t('msg.dispatched', {
+          shipmentNo: ful.shipmentNo,
+          fulId: ful.id,
+          orderId: order.id,
+        }),
       () => this.dispatchFulfillment(order, items, operationId),
     );
   }
@@ -339,7 +419,12 @@ export class FreshFlowStore {
   ): Promise<ApiResult<SubstitutionRequest>> {
     return this.runMutation(
       () => this.api.proposeSubstitution({ ...input, operationId }),
-      (sub) => `Substitution ${sub.id} proposed (${sub.proposedQty} units @ ${sub.proposedUnitPrice} EGP).`,
+      (sub) => () =>
+        this.i18n.t('msg.subProposed', {
+          id: sub.id,
+          qty: sub.proposedQty,
+          price: sub.proposedUnitPrice,
+        }),
       () => this.proposeSubstitution(input, operationId),
     );
   }
@@ -352,7 +437,8 @@ export class FreshFlowStore {
   ): Promise<ApiResult<SubstitutionRequest>> {
     return this.runMutation(
       () => this.api.respondToSubstitution({ substitutionId: sub.id, decision, expectedOrderVersion, operationId }),
-      (res) => `Substitution ${res.id} ${res.status.toLowerCase()}.`,
+      (res) => () =>
+        this.i18n.t('msg.subResponded', { id: res.id, status: this.i18n.codeLabel(res.status) }),
       () => this.respondToSubstitution(sub, decision, expectedOrderVersion, operationId),
     );
   }
@@ -364,7 +450,12 @@ export class FreshFlowStore {
   ): Promise<ApiResult<InventoryBatch>> {
     return this.runMutation(
       () => this.api.updateBatchStatus({ batchId: batch.id, status, expectedBatchVersion: batch.version, operationId }),
-      (b) => `Batch ${b.id} status set to ${b.status} (v${b.version}).`,
+      (b) => () =>
+        this.i18n.t('msg.batchStatus', {
+          id: b.id,
+          status: this.i18n.codeLabel(b.status),
+          version: b.version,
+        }),
       () => this.updateBatchStatus(batch, status, operationId),
     );
   }
@@ -376,7 +467,8 @@ export class FreshFlowStore {
   ): Promise<ApiResult<Customer>> {
     return this.runMutation(
       () => this.api.updateCustomerStatus({ customerId: customer.id, status, operationId }),
-      (c) => `${c.name} status updated to ${c.status}.`,
+      (c) => () =>
+        this.i18n.t('msg.customerStatus', { name: c.name, status: this.i18n.codeLabel(c.status) }),
       () => this.updateCustomerStatus(customer, status, operationId),
     );
   }
@@ -386,9 +478,32 @@ export class FreshFlowStore {
     amount: number,
     operationId = newOpId(),
   ): Promise<ApiResult<Customer>> {
+    const wasOnHold = this.customerMap().get(customerId)?.status === 'ON_HOLD';
     return this.runMutation(
       () => this.api.recordCustomerPayment(customerId, amount, operationId),
-      (c) => `Recorded ${amount} EGP payment for ${c.name}. New balance: ${c.outstandingBalance} EGP.`,
+      (c) => () => {
+        const exp = evaluateCreditExposure(c, this.orders());
+        if (wasOnHold && c.status === 'ACTIVE') {
+          return this.i18n.t('msg.paymentAutoReleased', {
+            amount,
+            name: c.name,
+            balance: c.outstandingBalance,
+          });
+        }
+        if (exp.overLimit) {
+          return this.i18n.t('msg.paymentStillOver', {
+            amount,
+            name: c.name,
+            balance: c.outstandingBalance,
+            excess: Math.abs(exp.availableCredit),
+          });
+        }
+        return this.i18n.t('msg.paymentRecorded', {
+          amount,
+          name: c.name,
+          balance: c.outstandingBalance,
+        });
+      },
       () => this.recordCustomerPayment(customerId, amount, operationId),
     );
   }
@@ -398,35 +513,31 @@ export class FreshFlowStore {
   async setShelfLifeBasis(basis: ShelfLifeBasis): Promise<void> {
     this.mockApi?.configure({ shelfLifeBasis: basis });
     await this.loadAll(true);
-    this.banner.set({ type: 'info', message: `Shelf-life evaluation basis switched to ${basis}.` });
+    this.showPopup('info', () => this.i18n.t('msg.basisSwitched', { basis }));
   }
 
   async toggleVersionConflicts(enable: boolean): Promise<void> {
     this.mockApi?.configure({ enableVersionConflicts: enable });
     await this.loadAll(true);
-    this.banner.set({
-      type: 'info',
-      message: `Simulated concurrent conflicts ${enable ? 'enabled' : 'disabled'}.`,
-    });
+    this.showPopup('info', () =>
+      this.i18n.t('msg.conflictsToggled', {
+        state: this.i18n.codeLabel(enable ? 'enabled' : 'disabled'),
+      }),
+    );
   }
 
   async armNextWriteFailure(): Promise<void> {
     this.mockApi?.failNextWriteOnce();
     await this.loadAll(true);
-    this.banner.set({
-      type: 'warning',
-      message: 'Armed: the next write operation will fail with NETWORK to test idempotent retry.',
-    });
+    this.showPopup('warning', () => this.i18n.t('msg.networkArmed'));
   }
 
   async simulateExternalBatchAllocation(batchId: string, qty = 10): Promise<void> {
     if (!this.mockApi) return;
     const res = this.mockApi.simulateConcurrentAllocation(batchId, qty);
     if (res.ok) {
-      this.banner.set({
-        type: 'warning',
-        message: `Simulated another operator allocating ${qty} units from ${batchId} (server now v${res.data.version}). UI copy is stale until refreshed or retried!`,
-      });
+      const version = res.data.version;
+      this.showPopup('warning', () => this.i18n.t('msg.externalAlloc', { qty, batchId, version }));
       const simRes = await this.api.getSimulationStatus();
       if (simRes.ok) this.simulation.set(simRes.data);
     }
@@ -438,17 +549,37 @@ export class FreshFlowStore {
       await this.api.reset();
       this.conflict.set(null);
       await this.loadAll(true);
-      this.banner.set({ type: 'info', message: 'Dataset reset to initial seed state.' });
+      this.showPopup('info', () => this.i18n.t('msg.resetDone'));
     } finally {
       this.mutating.set(false);
     }
   }
 
-  // ---------- Internal helper ----------
+  // ---------- Internal helpers ----------
+
+  private showPopup(
+    type: NotificationBanner['type'],
+    resolveMessage: () => string,
+    code?: ApiErrorCode,
+    resolveRetryLabel?: () => string,
+    retryAction?: () => Promise<void>,
+  ): void {
+    this.banner.set({
+      type,
+      code,
+      get message() {
+        return resolveMessage();
+      },
+      get retryLabel() {
+        return resolveRetryLabel?.();
+      },
+      retryAction,
+    });
+  }
 
   private async runMutation<T>(
     fn: () => Promise<ApiResult<T>>,
-    successMessage: (data: T) => string,
+    successResolver: (data: T) => () => string,
     retrySameOp: () => Promise<unknown>,
     onError?: (err: ApiError) => void,
   ): Promise<ApiResult<T>> {
@@ -458,25 +589,24 @@ export class FreshFlowStore {
       if (res.ok) {
         this.conflict.set(null);
         await this.loadAll(true);
-        this.banner.set({ type: 'success', message: successMessage(res.data) });
+        this.showPopup('success', successResolver(res.data));
       } else {
         await this.loadAll(true);
         if (res.error.code === 'NETWORK') {
-          this.banner.set({
-            type: 'error',
-            code: 'NETWORK',
-            message: `${res.error.message} Retry safely reuses the same operationId.`,
-            retryLabel: 'Retry Same Operation',
-            retryAction: async () => {
+          this.showPopup(
+            'error',
+            () =>
+              this.i18n.t('msg.networkRetryNote', {
+                message: this.i18n.formatApiError(res.error),
+              }),
+            'NETWORK',
+            () => this.i18n.t('common.retrySameOp'),
+            async () => {
               await retrySameOp();
             },
-          });
+          );
         } else {
-          this.banner.set({
-            type: 'error',
-            code: res.error.code,
-            message: `[${res.error.code}] ${res.error.message}`,
-          });
+          this.showPopup('error', () => this.i18n.formatApiError(res.error), res.error.code);
           onError?.(res.error);
         }
       }

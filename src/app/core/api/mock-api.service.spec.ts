@@ -232,4 +232,21 @@ describe('MockApiService', () => {
     if (!ordAfter.ok) return;
     expect(ordAfter.data.order.items[0].unitPriceSnapshot).toBe(originalSnapshot);
   });
+
+  it('auto-releases ON_HOLD customer only when payment brings total exposure within credit limit', async () => {
+    // CUST-005: limit 30000, outstanding 31500, active reservations 4605 => total 36105 (excess 6105)
+    const partial = await api.recordCustomerPayment('CUST-005', 5000, 'op-pay-partial');
+    expect(partial.ok).toBe(true);
+    if (partial.ok) {
+      expect(partial.data.outstandingBalance).toBe(26500);
+      expect(partial.data.status).toBe('ON_HOLD'); // 26500 + 4605 = 31105 > 30000
+    }
+
+    const clearing = await api.recordCustomerPayment('CUST-005', 2000, 'op-pay-clear');
+    expect(clearing.ok).toBe(true);
+    if (clearing.ok) {
+      expect(clearing.data.outstandingBalance).toBe(24500);
+      expect(clearing.data.status).toBe('ACTIVE'); // 24500 + 4605 = 29105 <= 30000
+    }
+  });
 });

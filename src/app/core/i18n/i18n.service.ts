@@ -1,5 +1,7 @@
 import { DOCUMENT, isPlatformBrowser } from '@angular/common';
 import { Injectable, PLATFORM_ID, computed, inject, signal } from '@angular/core';
+import { ApiError } from '../api/fresh-flow-api';
+import { BatchEligibility } from '../domain/eligibility';
 
 export type Lang = 'en' | 'ar';
 
@@ -84,18 +86,52 @@ const EN = {
   'sim.failArm': 'Fail Next Write (Network)',
   'sim.reset': 'Reset Seed Data',
 
-  // Banners & Conflict modal
+  // Banners & Conflict modal & Pop-ups
   'common.retry': 'Retry',
   'common.retrySameOp': 'Retry Same Operation',
   'common.dismiss': 'Dismiss',
+  'common.ok': 'OK',
   'common.cancel': 'Cancel',
+  'common.confirm': 'Confirm',
   'common.none': 'None',
   'common.all': 'All',
+  'popup.successTitle': 'Operation Confirmed',
+  'popup.errorTitle': 'Action Blocked / Error',
+  'popup.warningTitle': 'Warning',
+  'popup.infoTitle': 'Notice',
+  'popup.confirmTitle': 'Confirm Action',
+  'confirm.cancelOrderMsg': 'Cancel order {orderId} and release all session batch allocations back to inventory?',
+  'confirm.resetMsg': 'Reset the entire dataset back to the original seed state? Unsaved session changes will be lost.',
+  'conflict.titleBatch': 'Version Conflict on Batch {batchId}',
+  'conflict.msgBatch': '{detail} Server is now at v{version} ({available} available).',
+  'conflict.retryBatch': 'Retry with v{version}',
   'conflict.serverBatch': 'Latest Server Batch:',
   'conflict.version': 'Version:',
   'conflict.recvAlloc': 'Received / Allocated:',
   'conflict.availNow': 'Available Now:',
   'conflict.status': 'Status:',
+  'msg.orderCreated': 'Order {id} created ({amount} EGP reserved).',
+  'msg.orderCancelled': 'Order {id} cancelled and allocations released.',
+  'msg.allocated': 'Allocated {qty} units from {batchId} (now v{version}).',
+  'msg.autoAllocated': 'FEFO auto-allocated {qty} units across {count} batch(es).',
+  'msg.autoAllocPartial': 'Auto-allocated {qty} units before stopping on {batchId}: {reason}',
+  'msg.noEligibleBatches': 'No eligible batches available for {product}.',
+  'msg.released': 'Released {qty} units back to {batchId}.',
+  'msg.dispatched': 'Dispatched shipment #{shipmentNo} ({fulId}) for {orderId}.',
+  'msg.subProposed': 'Substitution {id} proposed ({qty} units @ {price} EGP).',
+  'msg.subResponded': 'Substitution {id} {status}.',
+  'msg.batchStatus': 'Batch {id} status set to {status} (v{version}).',
+  'msg.customerStatus': '{name} status updated to {status}.',
+  'msg.paymentRecorded': 'Recorded {amount} EGP payment for {name}. New balance: {balance} EGP.',
+  'msg.paymentAutoReleased': 'Recorded {amount} EGP payment for {name}. Balance: {balance} EGP — account hold automatically released to ACTIVE.',
+  'msg.paymentStillOver': 'Recorded {amount} EGP payment for {name} (balance: {balance} EGP), but total exposure is still over credit limit by {excess} EGP.',
+  'msg.basisSwitched': 'Shelf-life evaluation basis switched to {basis}.',
+  'msg.conflictsToggled': 'Simulated concurrent conflicts {state}.',
+  'msg.networkArmed': 'Armed: the next write operation will fail with NETWORK to test idempotent retry.',
+  'msg.externalAlloc': 'Simulated another operator allocating {qty} units from {batchId} (server now v{version}). UI copy is stale until refreshed or retried!',
+  'msg.resetDone': 'Dataset reset to initial seed state.',
+  'msg.networkRetryNote': '{message} Retry safely reuses the same operationId.',
+  'msg.conflictZeroAvail': 'Batch {batchId} now has 0 units available.',
 
   // Orders Page
   'orders.title': 'Orders',
@@ -219,6 +255,10 @@ const EN = {
   'cust.desc': 'Monitor outstanding balances, active order credit reservations, account holds, and shelf-life/stacking policies.',
   'cust.filterRiskOn': 'Showing At-Risk / On-Hold Only (Show All)',
   'cust.filterRiskOff': 'Filter At-Risk / On-Hold',
+  'cust.healthHealthy': 'HEALTHY',
+  'cust.healthNearLimit': 'NEAR LIMIT (≥85%)',
+  'cust.healthOverLimit': 'OVER LIMIT',
+  'cust.payMinClear': 'Need {amount} EGP to clear excess',
   'cust.thCustomer': 'Customer',
   'cust.thStatus': 'Status',
   'cust.thPolicy': 'Policy',
@@ -335,18 +375,52 @@ const AR: Record<TranslationKey, string> = {
   'sim.failArm': 'إفشال العملية القادمة (شبكة)',
   'sim.reset': 'إعادة ضبط البيانات الأصلية',
 
-  // Banners & Conflict modal
+  // Banners & Conflict modal & Pop-ups
   'common.retry': 'إعادة المحاولة',
   'common.retrySameOp': 'إعادة إرسال نفس العملية',
-  'common.dismiss': 'إخفاء',
+  'common.dismiss': 'إغلاق',
+  'common.ok': 'حسناً',
   'common.cancel': 'إلغاء',
+  'common.confirm': 'تأكيد التنفيذ',
   'common.none': 'لا يوجد',
   'common.all': 'الكل',
+  'popup.successTitle': 'تمت العملية بنجاح',
+  'popup.errorTitle': 'تعذّر تنفيذ العملية',
+  'popup.warningTitle': 'تحذير تشغيلي',
+  'popup.infoTitle': 'إشعار النظام',
+  'popup.confirmTitle': 'تأكيد الإجراء',
+  'confirm.cancelOrderMsg': 'هل تريدين إلغاء الطلب {orderId} وتحرير جميع الكميات المخصصة منه للمخزون؟',
+  'confirm.resetMsg': 'هل تريدين إعادة ضبط جميع البيانات إلى الحالة الأصلية؟ سيتم مسح تغييرات الجلسة الحالية.',
+  'conflict.titleBatch': 'تعارض تزامن على التشغيلة {batchId}',
+  'conflict.msgBatch': '{detail} أحدث نسخة على الخادم الآن هي v{version} (المتاح: {available}).',
+  'conflict.retryBatch': 'إعادة المحاولة بالإصدار v{version}',
   'conflict.serverBatch': 'أحدث نسخة على الخادم:',
   'conflict.version': 'الإصدار:',
   'conflict.recvAlloc': 'المستلم / المخصص:',
   'conflict.availNow': 'المتاح حالياً:',
   'conflict.status': 'الحالة:',
+  'msg.orderCreated': 'تم إنشاء الطلب {id} بنجاح (تم حجز {amount} EGP من الائتمان).',
+  'msg.orderCancelled': 'تم إلغاء الطلب {id} وتحرير الكميات المخصصة.',
+  'msg.allocated': 'تم تخصيص {qty} وحدة من التشغيلة {batchId} (الإصدار الحالي v{version}).',
+  'msg.autoAllocated': 'تم التخصيص التلقائي (FEFO) لـ {qty} وحدة عبر {count} تشغيلة.',
+  'msg.autoAllocPartial': 'تم تخصيص {qty} وحدة قبل التوقف عند {batchId}: {reason}',
+  'msg.noEligibleBatches': 'لا توجد تشغيلات مؤهلة متاحة للمنتج {product}.',
+  'msg.released': 'تم تحرير {qty} وحدة وإرجاعها إلى التشغيلة {batchId}.',
+  'msg.dispatched': 'تم شحن الدفعة رقم #{shipmentNo} ({fulId}) للطلب {orderId}.',
+  'msg.subProposed': 'تم إرسال مقترح الاستبدال {id} ({qty} وحدة بسعر {price} EGP).',
+  'msg.subResponded': 'تم تحديث طلب الاستبدال {id} إلى: {status}.',
+  'msg.batchStatus': 'تم تغيير حالة التشغيلة {id} إلى {status} (v{version}).',
+  'msg.customerStatus': 'تم تحديث حالة العميل {name} إلى {status}.',
+  'msg.paymentRecorded': 'تم تسجيل دفعة سداد {amount} EGP للعميل {name}. الرصيد المستحق الآن: {balance} EGP.',
+  'msg.paymentAutoReleased': 'تم تسجيل دفعة سداد {amount} EGP للعميل {name} (الرصيد: {balance} EGP) — وتم فك إيقاف الحساب تلقائياً ليصبح نشطاً.',
+  'msg.paymentStillOver': 'تم تسجيل دفعة سداد {amount} EGP للعميل {name} (الرصيد: {balance} EGP)، ولكن إجمالي التعرض ما زال يتجاوز الحد بـ {excess} EGP.',
+  'msg.basisSwitched': 'تم تحويل أساس حساب الصلاحية إلى: {basis}.',
+  'msg.conflictsToggled': 'تعارضات التزامن المحاكاة أصبحت الآن: {state}.',
+  'msg.networkArmed': 'تم التفعيل: ستفشل العملية القادمة بخطأ شبكة (NETWORK) لاختبار إعادة الإرسال الآمنة.',
+  'msg.externalAlloc': 'تمت محاكاة سحب موظف آخر لـ {qty} وحدة من {batchId} (الخادم الآن v{version}). بيانات شاشتك قديمة حتى يتم التحديث أو إعادة المحاولة.',
+  'msg.resetDone': 'تمت إعادة ضبط جميع البيانات إلى الحالة الأصلية.',
+  'msg.networkRetryNote': '{message} زر إعادة الإرسال يعيد استخدام نفس رقم العملية (operationId) بأمان.',
+  'msg.conflictZeroAvail': 'التشغيلة {batchId} أصبح المتاح بها 0 وحدة الآن.',
 
   // Orders Page
   'orders.title': 'الطلبات',
@@ -470,6 +544,10 @@ const AR: Record<TranslationKey, string> = {
   'cust.desc': 'متابعة الأرصدة المستحقة، حجوزات الطلبات، إيقاف الحسابات، وسياسات الصلاحية والخصومات.',
   'cust.filterRiskOn': 'عرض الحسابات الحرجة/الموقوفة فقط (عرض الكل)',
   'cust.filterRiskOff': 'تصفية الحسابات الحرجة/الموقوفة',
+  'cust.healthHealthy': 'ائتمان سليم',
+  'cust.healthNearLimit': 'قريب من الحد (≥85%)',
+  'cust.healthOverLimit': 'متجاوز للحد',
+  'cust.payMinClear': 'مطلوب {amount} EGP لتغطية التجاوز',
   'cust.thCustomer': 'العميل',
   'cust.thStatus': 'الحالة',
   'cust.thPolicy': 'السياسة',
@@ -531,6 +609,16 @@ const CODE_LABELS_AR: Record<string, string> = {
   CONTRACT: 'سعر تعاقدي',
   PROMOTION: 'عرض ترويجي',
   CONTRACT_PLUS_PROMO: 'عقد + عرض ترويجي',
+  VALIDATION: 'بيانات غير صالحة',
+  INSUFFICIENT_STOCK: 'المخزون المؤهل غير كافٍ',
+  BATCH_INELIGIBLE: 'التشغيلة غير مؤهلة',
+  CREDIT_BLOCK: 'تجاوز الحد الائتماني',
+  ACCOUNT_ON_HOLD: 'حساب العميل موقوف',
+  VERSION_CONFLICT: 'تعارض تزامن البيانات',
+  NOT_FOUND: 'السجل غير موجود',
+  NETWORK: 'انقطاع في الشبكة',
+  enabled: 'مفعّلة',
+  disabled: 'معطّلة',
 };
 
 @Injectable({ providedIn: 'root' })
@@ -554,8 +642,14 @@ export class I18nService {
     this.setLang(this.lang() === 'en' ? 'ar' : 'en');
   }
 
-  t(key: TranslationKey): string {
-    return this.lang() === 'ar' ? AR[key] : EN[key];
+  t(key: TranslationKey, params?: Record<string, string | number>): string {
+    let text = this.lang() === 'ar' ? AR[key] : EN[key];
+    if (params) {
+      for (const [k, v] of Object.entries(params)) {
+        text = text.replaceAll(`{${k}}`, String(v));
+      }
+    }
+    return text;
   }
 
   codeLabel(code: string | undefined): string {
@@ -564,5 +658,37 @@ export class I18nService {
       return CODE_LABELS_AR[code] ?? code;
     }
     return code;
+  }
+
+  formatApiError(err: ApiError): string {
+    if (this.lang() === 'en') {
+      return `[${err.code}] ${err.message}`;
+    }
+    const label = this.codeLabel(err.code);
+    switch (err.code) {
+      case 'NETWORK':
+        return `${label}: تعذر الاتصال بالخادم (محاكاة انقطاع شبكة). لم يتم تغيير أي بيانات.`;
+      case 'ACCOUNT_ON_HOLD':
+        return `${label}: لا يمكن تنفيذ العملية لأن حساب العميل موقوف مؤقتاً.`;
+      case 'CREDIT_BLOCK':
+        return `${label}: قيمة العملية تتجاوز الحد الائتماني المتاح للعميل.`;
+      case 'BATCH_INELIGIBLE': {
+        const elig = err.details as BatchEligibility | undefined;
+        const reasonText = elig?.reason ? this.codeLabel(elig.reason) : '';
+        return `${label}${reasonText ? ` (${reasonText})` : ''}: التشغيلة لا تستوفي شروط الصلاحية أو التوفر.`;
+      }
+      case 'INSUFFICIENT_STOCK': {
+        const det = err.details as { availableQty?: number } | undefined;
+        return det?.availableQty !== undefined
+          ? `${label}: المتاح المؤهل هو ${det.availableQty} وحدة فقط.`
+          : `${label}: الكمية المطلوبة تتجاوز المخزون المؤهل المتاح.`;
+      }
+      case 'VERSION_CONFLICT':
+        return `${label}: تغيّرت البيانات على الخادم بعد قراءتها. راجعي النسخة الأحدث ثم أعيدي المحاولة.`;
+      case 'NOT_FOUND':
+        return `${label}: تعذر العثور على السجل المطلوب.`;
+      default:
+        return `${label}: ${err.message}`;
+    }
   }
 }
